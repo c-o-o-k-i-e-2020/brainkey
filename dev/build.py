@@ -11,7 +11,7 @@ c+="#bar{background:var(--cream);padding:10px 18px;display:flex;flex-wrap:wrap;g
 open('./style.css','w').write(c)
 u=js[1]
 u=sub(u,"else main.innerHTML = '<h2>전용 링크로 들어와 주세요</h2><p>동장이 보내 준 본인 링크를 눌러야 열려요.</p>';","else window.BRAINKEY_WELCOME();")
-u=sub(u,'<a rel="noopener"','<a target="_blank" rel="noopener"')
+u=u.replace('<a rel="noopener"','<a target="_blank" rel="noopener"')
 u=sub(u,'if (KEY) start();','if (KEY) { window.BRAINKEY_STATE.set(window.BRAINKEY_DRAFT); start(); }')
 open('./ui.js','w').write(u)
 h=h.replace(css[0],'<link rel="stylesheet" href="style.css">').replace(js[0],'<script src="ui.js"></script>')

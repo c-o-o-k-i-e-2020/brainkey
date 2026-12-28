@@ -41,9 +41,9 @@ const guestBar = () => guest ? bar('다른 사람의 링크를 이 창에서만 
 ]) : bar('');
 
 function badge(d) {
-  if (guest || !navigator.setAppBadge || d.role !== 'senior') return;
+  if (guest || !navigator.setAppBadge || d.role === 'admin') return;
   const seen = new Set(d.seen.map(x => x.targetId));
-  const n = d.recs.concat(d.messages.filter(m => m.from === '동장')).filter(x => !seen.has(x.id)).length;
+  const n = d.role === 'member' ? d.activities.filter(a => a.questions && a.target.includes(d.me.grade) && !d.evals.some(e => e.activityId === a.id && e.state === '제출')).length : d.recs.concat(d.messages.filter(m => m.from === '동장')).filter(x => !seen.has(x.id)).length;
   (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
 }
 

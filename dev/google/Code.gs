@@ -3,14 +3,16 @@
  * 이름 끝에 밑줄(_)이 붙은 함수는 외부에서 직접 부를 수 없어요. 밑줄을 지우지 마세요.
  */
 const SHEETS = {
-  선배: ['id', 'name', 'email', 'field', 'key'],
-  활동: ['id', 'date', 'title', 'body', 'link', 'by', 'ask', 'created', 'tags'], // ask 는 예전 버전 칸이라 비워 둬요
+  선배: ['id', 'name', 'email', 'field', 'key', 'joined'],
+  활동: ['id', 'date', 'title', 'body', 'link', 'by', 'ask', 'created', 'tags', 'questions', 'due', 'target'], // ask 는 예전 버전 칸이라 비워 둬요
   추천: ['id', 'seniorId', 'activityId', 'reason', 'created'],
-  부원: ['id', 'name', 'grade', 'role'],
+  부원: ['id', 'name', 'grade', 'role', 'email', 'key', 'joined', 'field', 'career'], // field, career 는 본인과 동장에게만 보내요
   메시지: ['id', 'seniorId', 'from', 'activityId', 'text', 'created'],
   확인: ['id', 'seniorId', 'targetId', 'created'],
-  참여: ['id', 'seniorId', 'activityId', 'date', 'text', 'created']
+  참여: ['id', 'seniorId', 'activityId', 'date', 'text', 'created'],
+  평가: ['id', 'personId', 'activityId', 'answers', 'state', 'updated', 'submitted'] // answers 는 [{q:질문, a:답}] 모양의 JSON
 };
+/* 새 칸은 꼭 맨 뒤에 추가하세요. 순서를 바꾸면 이미 저장된 내용이 어긋나요. */
 const CLUB = 'BRAINKEY';
 
 /* ---------- 시트 메뉴 (동장만 사용) ---------- */
@@ -27,6 +29,7 @@ function onOpen() {
 function setup() {
   const ui = SpreadsheetApp.getUi();
   Object.keys(SHEETS).forEach(sheet_);
+  heads_();
   const p = PropertiesService.getScriptProperties();
   if (!p.getProperty('ADMIN')) p.setProperty('ADMIN', newKey_());
   ui.alert('설정 완료! 이제 앱을 배포한 뒤 "2. 앱 주소 등록"을 눌러 주세요.\n오늘 보낼 수 있는 메일: ' + MailApp.getRemainingDailyQuota() + '통');
@@ -110,23 +113,48 @@ function api(key, op, a) {
   if (!who) return JSON.stringify({ badKey: true, error: '링크가 올바르지 않아요. 동장에게 새 링크를 받아 주세요.' });
   a = a || {};
   try {
-    let note = '';
-    if (op !== 'load') {
+    let note = '', detail = null;
+    prepare_(who);
+    if (op === 'detail') {
+      if (!who.admin) throw new Error('할 수 없는 작업이에요.');
+      detail = rows_('평가').filter(e => e.state === '제출' && (a.all === true || e.activityId === a.activityId || e.personId === a.personId));
+    } else if (op !== 'load') {
       const table = who.admin ? ADMIN_ : SENIOR_;
       if (!Object.prototype.hasOwnProperty.call(table, op)) throw new Error('할 수 없는 작업이에요.');
-      const lock = LockService.getScriptLock();
-      lock.waitLock(20000);
+      const lock = lock_();
       let after;
       try { after = table[op](a, who); } finally { lock.releaseLock(); }
       if (typeof after === 'function') note = after();
       else if (typeof after === 'string') note = after;
     }
-    const out = view_(who);
+    const out = view_(op === 'load' ? who : who_(key)); // 방금 저장한 내 정보까지 다시 읽어요
     out.note = note;
+    if (detail) out.detail = detail;
     return JSON.stringify(out);
   } catch (err) {
     return JSON.stringify({ error: err.message });
   }
+}
+
+function lock_() {
+  const lock = LockService.getScriptLock();
+  try { lock.waitLock(25000); } catch (err) { throw new Error('지금 여러 명이 한꺼번에 저장하고 있어요. 잠시 뒤 다시 눌러 주세요.'); }
+  return lock;
+}
+
+/** 예전 버전에서 넘어온 동원에게 전용 키를 만들고, 처음 들어온 사람을 표시해요. */
+function prepare_(who) {
+  if (who.admin ? !rows_('부원').some(m => !m.key) : who.joined) return;
+  const lock = lock_();
+  try {
+    if (who.admin) { heads_(); rows_('부원').filter(m => !m.key).forEach(m => update_('부원', m.id, { key: newKey_() })); }
+    else update_(who.table, who.id, { joined: now_() });
+  } finally { lock.releaseLock(); }
+}
+
+/** 새로 생긴 칸의 제목을 첫 줄에 채워요. */
+function heads_() {
+  Object.keys(SHEETS).forEach(n => sheet_(n).getRange(1, 1, 1, SHEETS[n].length).setValues([SHEETS[n]]));
 }
 
 const ADMIN_ = {
@@ -138,17 +166,32 @@ const ADMIN_ = {
     if (!names.length) throw new Error('이름을 입력해 주세요.');
     if (names.length > 60) throw new Error('한 번에 60명까지 추가할 수 있어요.');
     const fresh = names.filter(n => had.indexOf(n) < 0);
-    fresh.forEach(n => add_(table, table === '선배' ? { name: n, key: newKey_() } : { name: n, grade: grade }));
+    fresh.forEach(n => add_(table, table === '선배' ? { name: n, key: newKey_() } : { name: n, grade: grade, key: newKey_() }));
     return fresh.length + '명을 추가했어요.' + (names.length > fresh.length ? ' 이미 있는 ' + (names.length - fresh.length) + '명은 건너뛰었어요.' : '');
   },
   saveMember(a) {
     find_('부원', a.id);
     const grade = grade_(a.grade);
     if (grade === '3') throw new Error('3학년은 선배 목록에 추가해 주세요.');
-    update_('부원', a.id, { name: need_(a.name, '이름', 30), grade: grade, role: text_(a.role, 30) });
+    update_('부원', a.id, { name: need_(a.name, '이름', 30), grade: grade, role: text_(a.role, 30), email: email_(a.email) });
     return '수정했어요.';
   },
-  removeMember(a) { find_('부원', a.id); removeWhere_('부원', x => x.id === a.id); return '삭제했어요.'; },
+  removeMember(a) {
+    find_('부원', a.id);
+    ['확인', '참여'].forEach(s => removeWhere_(s, r => r.seniorId === a.id));
+    removeWhere_('평가', r => r.personId === a.id);
+    removeWhere_('부원', x => x.id === a.id);
+    return '삭제했어요.';
+  },
+  /** 사람별로 낸 자기평가를 전부 모아 본인 메일로 보내요. 앱의 내 기록에서도 볼 수 있어요. */
+  returnAll() {
+    const evals = rows_('평가').filter(e => e.state === '제출'), acts = rows_('활동');
+    const list = rows_('부원').filter(p => evals.some(e => e.personId === p.id));
+    if (!list.length) throw new Error('아직 제출된 자기평가가 없어요.');
+    return () => list.length + '명의 기록을 모았어요. ' + mail_(list, '[' + CLUB + '] 내가 쓴 자기평가 모음',
+      p => '지금까지 쓴 자기평가를 모아서 돌려드려요.\n\n' + acts.filter(x => evals.some(e => e.personId === p.id && e.activityId === x.id)).sort((x, y) => x.date.localeCompare(y.date))
+        .map(x => '■ ' + x.date + ' ' + x.title + '\n' + JSON.parse(evals.find(e => e.personId === p.id && e.activityId === x.id).answers).map(q => '\n' + q.q + '\n' + q.a).join('\n')).join('\n\n\n'));
+  },
   /** 추천을 카톡 등으로 직접 전달했다고 표시 */
   markSent(a) {
     const rec = find_('추천', a.id);
@@ -160,20 +203,19 @@ const ADMIN_ = {
     let b;
     try { b = JSON.parse(a.data); } catch (err) { throw new Error('백업 내용이 올바르지 않아요. 처음부터 끝까지 복사했는지 확인해 주세요.'); }
     if (!b || b.app !== CLUB || !b.sheets) throw new Error('BRAINKEY 백업이 아니에요.');
-    const ok = v => typeof v === 'string' && v.length <= 5000;
+    const ok = v => typeof v === 'string' && v.length <= 45000;
     Object.keys(SHEETS).forEach(n => (Array.isArray(b.sheets[n]) ? b.sheets[n] : []).forEach(row => {
       if (!row || !/^[\w-]{8,64}$/.test(row.id)) throw new Error('백업 내용이 손상됐어요.');
       const o = {};
       SHEETS[n].forEach(c => { o[c] = ok(row[c]) ? row[c] : ''; });
-      if (n === '선배') o.key = newKey_();
+      if (n === '선배' || n === '부원') o.key = newKey_();
       const sh = sheet_(n);
       put_(sh, sh.getLastRow() + 1, n, o);
     }));
     return '백업을 가져왔어요.';
   },
   addSenior(a) {
-    const name = need_(a.name, '이름', 30), email = text_(a.email, 100);
-    if (email && !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(email)) throw new Error('이메일 형식을 확인해 주세요.');
+    const name = need_(a.name, '이름', 30), email = email_(a.email);
     if (a.id) {
       find_('선배', a.id);
       update_('선배', a.id, { name: name, email: email, field: text_(a.field, 100) });
@@ -182,7 +224,7 @@ const ADMIN_ = {
     add_('선배', { name: name, email: email, field: text_(a.field, 100), key: newKey_() });
     return name + ' 선배를 추가했어요.';
   },
-  resetKey(a) { find_('선배', a.id); update_('선배', a.id, { key: newKey_() }); return '새 링크로 바꿨어요. 예전 링크는 막혔어요.'; },
+  resetKey(a) { const t = rows_('선배').some(s => s.id === a.id) ? '선배' : '부원'; find_(t, a.id); update_(t, a.id, { key: newKey_(), joined: '' }); return '새 링크로 바꿨어요. 예전 링크는 막혔어요.'; },
   removeSenior(a) {
     find_('선배', a.id);
     ['메시지', '확인', '참여', '추천'].forEach(s => removeWhere_(s, r => r.seniorId === a.id));
@@ -196,13 +238,24 @@ const ADMIN_ = {
       date: date_(a.date), title: need_(a.title, '제목', 100), body: need_(a.body, '내용', 5000),
       link: link, by: text_(a.by, 100), tags: text_(a.tags, 200)
     };
+    // 예전 화면에서 온 요청에는 질문 칸이 없으니, 있을 때만 바꿔요
+    if (a.questions !== undefined) {
+      const q = String(a.questions).split('\n').map(x => text_(x, 300)).filter((x, i, all) => x && all.indexOf(x) === i);
+      if (q.length > 10) throw new Error('질문은 10개까지 넣을 수 있어요.');
+      row.questions = q.join('\n');
+      row.due = a.due ? date_(a.due) : '';
+      row.target = ['1', '2'].filter(g => (Array.isArray(a.target) ? a.target : []).indexOf(g) >= 0).join('');
+      if (q.length && !row.target) throw new Error('자기평가를 쓸 학년을 골라 주세요.');
+    }
     if (a.id) { find_('활동', a.id); update_('활동', a.id, row); } else { row.created = now_(); add_('활동', row); }
+    const asked = p => !!row.questions && !!p.grade && row.target.indexOf(p.grade) >= 0;
     if (!a.notify) return a.id ? '수정했어요.' : '올렸어요.';
-    return () => (a.id ? '수정했어요. ' : '올렸어요. ') + mail_(rows_('선배'), '[' + CLUB + '] ' + (a.id ? '수정된' : '새') + ' 활동: ' + row.title,
-      row.date + ' 활동 기록이 올라왔어요.\n\n' + row.title + (row.tags ? '\n관련 분야: ' + row.tags : ''));
+    return () => (a.id ? '수정했어요. ' : '올렸어요. ') + mail_(row.questions ? people_().filter(p => p.grade === '3' || asked(p)) : rows_('선배'), '[' + CLUB + '] ' + (a.id ? '수정된' : '새') + ' 활동: ' + row.title,
+      p => row.date + ' 활동 기록이 올라왔어요.\n\n' + row.title + (row.tags ? '\n관련 분야: ' + row.tags : '') + (asked(p) ? '\n\n자기평가 질문이 있어요.' + (row.due ? ' ' + row.due + '까지 써 주세요.' : '') : ''));
   },
   removeActivity(a) {
     if (rows_('참여').some(r => r.activityId === a.id)) throw new Error('선배가 남긴 참여 기록이 있어서 삭제할 수 없어요. 수정만 가능해요.');
+    if (rows_('평가').some(r => r.activityId === a.id)) throw new Error('동원이 쓴 자기평가가 있어서 삭제할 수 없어요. 수정만 가능해요.');
     find_('활동', a.id);
     const recs = rows_('추천').filter(r => r.activityId === a.id).map(r => r.id);
     removeWhere_('확인', r => r.targetId === a.id || recs.indexOf(r.targetId) >= 0);
@@ -251,7 +304,27 @@ const ADMIN_ = {
   }
 };
 
+/** 1·2학년과 선배가 쓰는 기능. 모두 자기 것만 바꿀 수 있어요. 자기평가는 1·2학년만 써요. */
 const SENIOR_ = {
+  saveEval(a, me) {
+    const act = find_('활동', a.activityId);
+    if (!act.questions || act.target.indexOf(me.grade) < 0) throw new Error('자기평가 대상이 아닌 활동이에요.');
+    const list = (Array.isArray(a.answers) ? a.answers : []).slice(0, 10).map(x => ({ q: need_(x && x.q, '질문', 300), a: text_(x.a, 2000) }));
+    if (!list.length) throw new Error('답을 적어 주세요.');
+    if (!a.draft && list.some(x => !x.a)) throw new Error('빈칸이 있어요. 다 쓰고 제출하거나 임시 저장을 눌러 주세요.');
+    const old = rows_('평가').find(e => e.activityId === act.id && e.personId === me.id);
+    if (a.draft && old && old.state === '제출') throw new Error('이미 제출한 글이라 고친 뒤 제출을 눌러 주세요.');
+    const row = { answers: JSON.stringify(list), state: a.draft ? '임시' : '제출', updated: now_(), submitted: a.draft ? '' : (old && old.submitted) || now_() };
+    if (old) update_('평가', old.id, row); else add_('평가', Object.assign(row, { personId: me.id, activityId: act.id }));
+    return a.draft ? '임시 저장했어요. 아직 제출은 안 됐어요.' : '제출했어요.';
+  },
+  /** 1학년이 쓰는 희망 분야와 진로 */
+  saveProfile(a, me) {
+    if (me.grade !== '1') throw new Error('1학년만 쓸 수 있어요.');
+    update_(me.table, me.id, { field: need_(a.field, '희망 분야', 100), career: need_(a.career, '희망 진로', 500) });
+    return '저장했어요. 동장만 볼 수 있어요.';
+  },
+  saveEmail(a, me) { update_(me.table, me.id, { email: email_(a.email) }); return '저장했어요.'; },
   seen(a, me) {
     const ok = rows_('활동').some(r => r.id === a.id) || rows_('메시지').some(r => r.id === a.id && r.seniorId === me.id);
     if (!ok) throw new Error('이미 삭제된 글이에요.');
@@ -261,6 +334,7 @@ const SENIOR_ = {
     ids.filter(id => done.indexOf(id) < 0).forEach(id => add_('확인', { seniorId: me.id, targetId: id, created: now_() }));
   },
   reply(a, me) {
+    if (me.grade !== '3') throw new Error('할 수 없는 작업이에요.');
     add_('메시지', { seniorId: me.id, from: '선배', activityId: '', text: need_(a.text, '답장', 3000), created: now_() });
     return '답장을 보냈어요.';
   },
@@ -284,13 +358,15 @@ function view_(who) {
   const acts = rows_('활동').sort((x, y) => (y.date + y.created).localeCompare(x.date + x.created));
   if (who.admin) {
     return {
-      role: 'admin', activities: acts, recs: rows_('추천'), members: rows_('부원').sort(byName_), messages: rows_('메시지'), seen: rows_('확인'), works: rows_('참여'),
-      seniors: rows_('선배').sort(byName_).map(s => ({ id: s.id, name: s.name, email: s.email, field: s.field, link: link_(s.key) }))
+      v: 2, role: 'admin', activities: acts, recs: rows_('추천'), members: rows_('부원').sort(byName_).map(m => ({ id: m.id, name: m.name, grade: m.grade, role: m.role, email: m.email, joined: m.joined, field: m.field, career: m.career, link: link_(m.key) })),
+      evals: rows_('평가').map(e => ({ id: e.id, personId: e.personId, activityId: e.activityId, state: e.state, submitted: e.submitted })), messages: rows_('메시지'), seen: rows_('확인'), works: rows_('참여'),
+      seniors: rows_('선배').sort(byName_).map(s => ({ id: s.id, name: s.name, email: s.email, field: s.field, joined: s.joined, link: link_(s.key) }))
     };
   }
   const mine = r => r.seniorId === who.id;
   return {
-    role: 'senior', me: { name: who.name, field: who.field }, activities: acts, recs: rows_('추천').filter(mine),
+    v: 2, role: who.grade === '3' ? 'senior' : 'member', me: { name: who.name, field: who.field || '', career: who.career || '', grade: who.grade, email: who.email },
+    activities: acts, evals: rows_('평가').filter(e => e.personId === who.id), recs: rows_('추천').filter(mine),
     messages: rows_('메시지').filter(mine), seen: rows_('확인').filter(mine), works: rows_('참여').filter(mine)
   };
 }
@@ -300,7 +376,16 @@ function byName_(x, y) { return x.name.localeCompare(y.name, 'ko'); }
 function who_(key) {
   if (typeof key !== 'string' || !/^[a-z0-9]{32}$/.test(key)) return null;
   if (key === PropertiesService.getScriptProperties().getProperty('ADMIN')) return { admin: true };
-  return rows_('선배').find(s => s.key === key) || null;
+  return people_().find(p => p.key === key) || null;
+}
+/** 1·2학년과 3학년 선배를 한 목록으로 */
+function people_() {
+  return rows_('부원').map(m => Object.assign(m, { table: '부원' })).concat(rows_('선배').map(s => Object.assign(s, { table: '선배', grade: '3' })));
+}
+function email_(v) {
+  const email = text_(v, 100);
+  if (email && !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(email)) throw new Error('이메일 형식을 확인해 주세요.');
+  return email;
 }
 function link_(key) {
   const p = PropertiesService.getScriptProperties(), url = p.getProperty('URL'), page = p.getProperty('APP');
@@ -314,7 +399,7 @@ function mail_(list, subject, body) {
   to.forEach(s => {
     if (left < 1) { failed++; return; }
     try {
-      MailApp.sendEmail({ to: s.email, name: CLUB, subject: subject, body: s.name + ' 선배, 안녕하세요.\n\n' + (typeof body === 'function' ? body(s) : body).replace(/\{이름\}/g, s.name) + '\n\n앱에서 보기: ' + link_(s.key) + '\n(본인 전용 링크라서 다른 사람에게 공유하지 말아 주세요.)' });
+      MailApp.sendEmail({ to: s.email, name: CLUB, subject: subject, body: s.name + (s.grade && s.grade !== '3' ? '님' : ' 선배') + ', 안녕하세요.\n\n' + (typeof body === 'function' ? body(s) : body).replace(/\{이름\}/g, s.name) + '\n\n앱에서 보기: ' + link_(s.key) + '\n(본인 전용 링크라서 다른 사람에게 공유하지 말아 주세요.)' });
       sent++; left--;
     } catch (e) { failed++; }
   });
