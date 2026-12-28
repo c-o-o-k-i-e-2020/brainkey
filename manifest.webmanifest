@@ -1,0 +1,17 @@
+{
+  "name": "BRAINKEY 활동 노트",
+  "short_name": "BRAINKEY",
+  "description": "동아리 활동을 올리고, 선배에게 맞는 활동을 추천하는 앱",
+  "lang": "ko",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fffbfc",
+  "theme_color": "#ffecf1",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
