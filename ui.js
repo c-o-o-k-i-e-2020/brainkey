@@ -190,6 +190,26 @@ function parseLine(line) {
   if (!title || (k && !named)) return null;
   return { title, start, end, kind: named || (/고사|시험|지필/.test(title) && !/모의|학력평가/.test(title) ? 'exam' : 'school') };
 }
+/* ---------- 문의 ---------- */
+const ASK = { 문제: '문제가 생겼어요', 개선: '개선했으면 해요' };
+function deviceName() {
+  const u = navigator.userAgent, app = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  return (/iPhone|iPad|iPod/.test(u) ? '아이폰·아이패드' : /Android/.test(u) ? '안드로이드' : '컴퓨터') + (app ? ' 앱' : ' 브라우저');
+}
+function askBox() {
+  if (!D.asks || form) return '';
+  if (D.role === 'admin') {
+    const wait = D.asks.filter(q => !q.done), done = D.asks.filter(q => q.done);
+    const card = q => '<div class="card"><p class="meta">' + esc(q.created) + ' · ' + esc(q.by) + (q.device ? ' · ' + esc(q.device) : '') + '</p><span class="tag">' + ASK[q.kind] + '</span><p class="txt">' + esc(q.text) + '</p>' + (q.reply ? box('<b>내 답</b>', q.reply) : '') + '<div class="row">' + (q.done ? btn('다시 열기', 'reopenAsk', q.id) : btn('답하고 끝내기', 'answerAsk', q.id, 'go')) + del('delAsk', q.id) + '</div></div>';
+    return '<section id="asks" style="margin-top:30px"><h2 class="sec">받은 문의 <span class="meta">' + wait.length + '개 남음</span></h2><div class="grid">' + (wait.map(card).join('') || '<p class="meta">처리할 문의가 없어요.</p>') + '</div>' + (done.length ? '<details style="margin-top:16px"><summary class="meta">끝낸 문의 ' + done.length + '개 보기</summary><div class="grid" style="margin-top:12px">' + done.map(card).join('') + '</div></details>' : '') + '</section>';
+  }
+  return '<form class="panel" data-op="ask" style="margin-top:30px"><h2>문의하기</h2><p class="meta">앱에서 생긴 문제나 바라는 점을 적어 주세요. 이름과 쓰는 기기가 함께 가고, 동장만 볼 수 있어요.</p>' + hid('device', deviceName()) +
+    '<label>종류<select name="kind">' + Object.keys(ASK).map(k => '<option value="' + k + '">' + ASK[k] + '</option>').join('') + '</select></label><label>내용<textarea name="text" required maxlength="1000" placeholder="어느 화면에서 무엇을 눌렀을 때 어떻게 됐는지 적어 주면 빨리 고칠 수 있어요."></textarea></label><div class="row"><button class="go">보내기</button></div></form>' +
+    (D.asks.length ? '<h2 class="sec">내가 보낸 문의</h2><div class="grid">' + D.asks.map(q => '<div class="card"><p class="meta">' + esc(q.created) + ' · ' + (q.done ? '처리됨' : '확인 중') + '</p><span class="tag">' + ASK[q.kind] + '</span><p class="txt">' + esc(q.text) + '</p>' + (q.reply ? box('<b>동장의 답</b>', q.reply) : '') + '<div class="row">' + del('delAsk', q.id) + '</div></div>').join('') + '</div>' : '');
+}
+function answerForm(q) {
+  return '<form class="panel" data-op="answerAsk"><h2>문의에 답하기</h2><p class="meta">' + esc(q.by) + ' · ' + ASK[q.kind] + '</p><p class="txt">' + esc(q.text) + '</p>' + hid('id', q.id) + '<label>답 (비워 두면 처리됨으로만 보여요)<textarea name="reply" maxlength="1000">' + esc(q.reply) + '</textarea></label><div class="row"><button class="go">끝내기</button>' + btn('취소', 'cancel') + '</div></form>';
+}
 /* ---------- 마이페이지 ---------- */
 function myPage() {
   const me = D.me, push = '<section id="push"></section>';
@@ -284,6 +304,7 @@ function home() {
   if (!D.members.length && !D.seniors.length) todo += '<div class="todo"><span>먼저 동원 이름을 넣어 주세요</span>' + btn('추가', 'addPeople', '', 'go') + '</div>';
   const no = D.seniors.filter(s => !s.field);
   if (no.length) todo += '<div class="todo"><span>희망 분야를 적어 주세요<br><span class="meta">' + esc(no.map(s => s.name).join(', ')) + '</span></span>' + btn('적기', 'editSenior', no[0].id) + '</div>';
+  const asks = (D.asks || []).filter(q => !q.done); if (asks.length) todo += '<div class="todo"><span>답하지 않은 문의 ' + asks.length + '개<br><span class="meta">' + esc([...new Set(asks.map(q => q.by))].join(', ')) + '</span></span>' + btn('보기', 'asks', '', 'go') + '</div>';
   if (NEW()) todo += D.activities.map(a => ({ a, n: missing(a).length })).filter(x => x.n).slice(0, 3).map(x => '<div class="todo"><span>' + esc(x.a.title) + ' 자기평가<br><span class="meta">' + x.n + '명이 아직 안 냈어요' + (x.a.due ? ' · ' + esc(x.a.due) + '까지' : '') + '</span></span>' + btn('보기', 'evals', x.a.id) + '</div>').join('');
   todo += cand.slice(0, 5).map(x => '<div class="todo"><span>' + esc(x.a.title) + '<br><span class="meta">분야가 맞는 선배: ' + esc(x.c.map(s => s.name).join(', ')) + '</span></span>' + btn('추천', 'rec', x.a.id, 'go') + '</div>').join('');
   if (SOLO) todo += wait.slice(0, 5).map(r => '<div class="todo"><span>' + esc(senior(r.seniorId).name) + ' 선배에게 전달<br><span class="meta">' + esc((act(r.activityId) || {}).title) + '</span></span>' + btn('문구 복사', 'copyRec', r.id) + '</div>').join('');
@@ -320,12 +341,12 @@ function draw() {
   const tabs = V3() ? { admin: [['home', '홈'], cal, acts, ['people', '동원'], my], sub: [task, cal, acts, my], member: [task, cal, acts, my], senior: [rec, cal, acts, msg, my] } : { admin: [['home', '홈'], acts, ['people', '동원']], member: [task, acts, ['works', '내 기록']], senior: [rec, acts, msg, ['works', '내 기록']] };
   $('#tabs').innerHTML = tabs[D.role]
     .map(t => '<button type="button" data-fn="tab" data-a="' + t[0] + '" aria-current="' + ((tab === 'evals' ? 'acts' : tab === 'works' && V3() ? 'my' : tab) === t[0]) + '"><span>' + t[1] + '</span></button>').join('');
-  const forms = { act: actForm, work: workForm, senior: seniorForm, member: memberForm, people: peopleForm, rec: recForm, send: () => sendForm(), eval: evalForm, event: eventForm, many: manyForm, file: fileForm, gens: gensForm, links: linksForm, return: returnForm, email: emailForm, profile: profileForm, profiles: profilesPanel, restore: () => '<form class="panel" data-op="restore"><h2>백업 가져오기</h2>' + area('복사한 백업', 'data', '', '여기에 붙여넣기') + end };
+  const forms = { act: actForm, work: workForm, senior: seniorForm, member: memberForm, people: peopleForm, rec: recForm, send: () => sendForm(), eval: evalForm, event: eventForm, answer: answerForm, many: manyForm, file: fileForm, gens: gensForm, links: linksForm, return: returnForm, email: emailForm, profile: profileForm, profiles: profilesPanel, restore: () => '<form class="panel" data-op="restore"><h2>백업 가져오기</h2>' + area('복사한 백업', 'data', '', '여기에 붙여넣기') + end };
   let h = form ? forms[form.type](form.v) : '';
   const grid = (list, none) => '<div class="grid">' + (list.map(a => actCard(a, admin)).join('') || none) + '</div>';
   if (tab === 'home') h += home();
   else if (tab === 'cal') h += calendar();
-  else if (tab === 'my') h += myPage() + (D.role === 'senior' && !form ? '<div class="row" style="margin-top:20px">' + btn('내 참여 기록 전체 보기', 'tab', 'works') + '</div>' : '');
+  else if (tab === 'my') h += myPage() + (D.role === 'senior' && !form ? '<div class="row" style="margin-top:20px">' + btn('내 참여 기록 전체 보기', 'tab', 'works') + '</div>' : '') + askBox();
   else if (tab === 'tasks') h += form ? '' : tasks();
   else if (tab === 'evals' && act(open)) h += evalsOf(act(open));
   else if (tab === 'acts') h += (admin && !form ? '<div class="row" style="margin:0 0 16px">' + btn('활동 올리기', 'editAct', '', 'go') + '</div>' : '') + grid(D.activities, '<p>아직 올라온 활동이 없어요.</p>');
@@ -373,6 +394,7 @@ const F = {
       if (!form) draw(); toast('다 받았어요. "저장하기"를 눌러 주세요.');
     } catch (e) { toast('자료를 받지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.'); }
   },
+  answerAsk(a) { show('answer', D.asks.find(q => q.id === a)); }, reopenAsk(a) { call('reopenAsk', { id: a }); }, delAsk(a) { call('removeAsk', { id: a }); }, asks() { tab = 'my'; form = null; draw(); const x = $('#asks'); if (x) x.scrollIntoView(); },
   setGens() { open = ''; show('gens'); }, setSub(a) { call('setSub', { id: a }); }, setLeader(a) { call('setLeader', { id: a }); }, remind(a) { call('remind', { activityId: a }); },
   fillOne() { main.querySelector('[name=questions]').value = '이 활동에서 내가 한 일과 느낀 점을 써 주세요.'; dirty = true; },
   writeEval(a) { tab = 'tasks'; show('eval', act(a)); }, evals(a) { tab = 'evals'; open = a; form = null; draw(); scrollTo(0, 0); need({ activityId: a }); }, links() { open = ''; show('links'); }, returnAll() { open = ''; show('return'); }, email() { show('email'); }, profile() { show('profile'); }, profiles() { open = ''; show('profiles'); },
@@ -393,7 +415,7 @@ const F = {
   copyAct(a) { const x = act(a); copy('[BRAINKEY] ' + x.date + ' 활동\n' + x.title + (SOLO ? '\n\n' + x.body + (x.link ? '\n\n자료: ' + x.link : '') : '\n각자 받은 전용 링크에서 확인해 주세요!') + (x.tags ? '\n\n관련 분야: ' + x.tags : '')); },
   copyRec(a) { const r = D.recs.find(x => x.id === a), x = act(r.activityId), s = senior(r.seniorId); copy(s.name + ' 선배, 안녕하세요! 이번 BRAINKEY 활동 중에 선배 분야' + (s.field ? '(' + s.field + ')' : '') + '와 잘 맞는 활동이 있어서 추천드려요.\n\n[' + x.title + '] ' + x.date + '\n' + x.body + '\n\n추천하는 이유: ' + r.reason + (x.link ? '\n\n자료: ' + x.link : '')); if (!seenBy(a)) call('markSent', { id: a }); },
   backup() { if (NEW()) call('detail', { all: true }, () => F.copyBackup()); else F.copyBackup(); },
-  copyBackup() { const c = l => l.map(x => { const o = Object.assign({}, x); delete o.link; return o; }); const o = {}; [['선배', D.seniors], ['활동', D.activities], ['부원', D.members], ['추천', D.recs], ['평가', DET], ['일정', D.events || []], ['자료', D.rawFiles || []], ['메시지', D.messages], ['확인', D.seen], ['참여', D.works]].forEach(p => o[p[0]] = p[0] === '선배' || p[0] === '부원' ? c(p[1]) : p[1]); copy(JSON.stringify({ app: 'BRAINKEY', sheets: o })); },
+  copyBackup() { const c = l => l.map(x => { const o = Object.assign({}, x); delete o.link; return o; }); const o = {}; [['선배', D.seniors], ['활동', D.activities], ['부원', D.members], ['추천', D.recs], ['평가', DET], ['일정', D.events || []], ['자료', D.rawFiles || []], ['문의', D.asks || []], ['메시지', D.messages], ['확인', D.seen], ['참여', D.works]].forEach(p => o[p[0]] = p[0] === '선배' || p[0] === '부원' ? c(p[1]) : p[1]); copy(JSON.stringify({ app: 'BRAINKEY', sheets: o })); },
   copyWorks() { copy(D.works.slice().sort((a, b) => a.date.localeCompare(b.date)).map(w => w.date + (act(w.activityId) ? ' [' + act(w.activityId).title + ']' : '') + '\n' + w.text).join('\n\n')); }
 };
 document.addEventListener('click', e => {

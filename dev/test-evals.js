@@ -31,7 +31,7 @@ let e=call(A,'detail',{activityId:act.id});assert.equal(e.detail.length,0,'draft
 await m.click('[data-fn=writeEval]');assert.equal(await m.inputValue('[name=ans0]'),'자극 화면을 만들고 참가자 6명의 반응 시간을 기록했다.');await m.click('form .go');await m.waitForSelector('#toast:has-text("빈칸")');
 for(const [i,t] of [[1,'글자 뜻을 읽는 처리가 색 판단보다 먼저 일어난다는 것을 알았다.'],[2,'첫 시도에서 연습 효과가 섞여, 자극 순서를 무작위로 바꿨다.'],[3,'나이에 따라 간섭 효과가 달라지는지 알아보고 싶다.']])await m.fill('[name=ans'+i+']',t);
 await m.evaluate(()=>scrollTo(0,0));await m.screenshot({path:'/tmp/s-write.png'});await m.click('form .go');await m.waitForSelector('form',{state:'detached'});await m.click('#tabs [data-a=my]');await m.waitForSelector('text=쓴 글 전체 복사');await m.screenshot({path:'/tmp/s-rec.png'});
-await m.click('[data-fn=email]');await m.fill('[name=email]','one@example.com');await m.click('form .go');await m.waitForSelector('form',{state:'detached'});assert.equal(M('예시하나').email,'one@example.com');
+await m.click('[data-fn=email]');await m.fill('[name=email]','one@example.com');await m.click('form .go');await m.waitForSelector('form[data-op=saveEmail]',{state:'detached'});assert.equal(M('예시하나').email,'one@example.com');
 // 1학년 희망 분야
 await m.click('#tabs [data-a=tasks]');await m.click('[data-fn=profile]');await m.fill('[name=field]','뇌공학비밀');await m.fill('[name=career]','진로비밀');await m.screenshot({path:'/tmp/s-prof.png'});await m.click('form .go');await m.waitForSelector('form',{state:'detached'});assert.equal(await m.locator('text=알려 주세요').count(),0);
 {const ks=[...call(A,'load').members.filter(x=>x.name!=='예시하나'),...call(A,'load').seniors].map(x=>x.link.split('k=')[1]);assert.equal(ks.length,3);for(const x of ks){const t=ctx.api(x,'load');assert(!t.includes('비밀'));}

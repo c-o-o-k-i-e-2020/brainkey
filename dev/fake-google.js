@@ -7,7 +7,7 @@ module.exports = (props = {}) => {
   const blob = (b, mime, name) => ({ b: typeof b === 'string' ? Buffer.from(b) : un(b), mime, name, getBytes() { return sg(this.b); } });
   const file = id => ({ getId: () => id, getName: () => drive[id].name, getSize: () => drive[id].b.length, getBlob: () => drive[id], setTrashed() { delete drive[id]; } });
   const env = {
-    console, SpreadsheetApp: { getActiveSpreadsheet: () => ({ getSheetByName: n => T[n], insertSheet: n => T[n] = tab([]) }) },
+    console, SpreadsheetApp: { getActiveSpreadsheet: () => ({ getOwner: () => ({ getEmail: () => 'owner@example.com' }), getSheetByName: n => T[n], insertSheet: n => T[n] = tab([]) }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] || null, setProperty: (k, v) => { props[k] = String(v); } }) },
     MailApp: { getRemainingDailyQuota: () => 100, sendEmail: m => mails.push(m) }, LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     ContentService: { MimeType: { JSON: 1 }, createTextOutput: t => ({ setMimeType: () => t }) },

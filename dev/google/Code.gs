@@ -14,6 +14,7 @@ const SHEETS = {
   , 일정: ['id', 'title', 'start', 'end', 'kind', 'time', 'place', 'note', 'prep', 'by', 'created']
   , 자료: ['id', 'activityId', 'personId', 'by', 'title', 'kind', 'ref', 'size', 'created'] // ref 는 링크 주소 또는 드라이브 파일 번호
   , 알림: ['id', 'personId', 'endpoint', 'p256dh', 'auth', 'created'] // 알림을 켠 기기
+  , 문의: ['id', 'personId', 'by', 'kind', 'text', 'device', 'created', 'reply', 'done'] // 본인과 동장에게만 보내요
 };
 /* 새 칸은 꼭 맨 뒤에 추가하세요. 순서를 바꾸면 이미 저장된 내용이 어긋나요. */
 const CLUB = 'BRAINKEY';
@@ -153,8 +154,8 @@ function can_(who, op) {
   if (has(PUSH_, op)) return a => PUSH_[op](a, who.admin ? 'admin' : who.id);
   if (has(SENIOR_, op)) {
     const me = who.admin ? who.self : who;
-    if (!me) throw new Error('마이 화면에서 동원 목록 중 나를 먼저 골라 주세요.');
-    return (a, stored) => SENIOR_[op](a, me, stored, who);
+    if (!me && op !== 'removeAsk') throw new Error('마이 화면에서 동원 목록 중 나를 먼저 골라 주세요.');
+    return (a, stored) => SENIOR_[op](a, me || {}, stored, who);
   }
   throw new Error('할 수 없는 작업이에요.');
 }
@@ -168,7 +169,7 @@ function lock_() {
 
 /** 예전 버전에서 넘어온 내용을 새 버전에 맞추고, 처음 들어온 사람을 표시해요. */
 function prepare_(who) {
-  const p = PropertiesService.getScriptProperties(), VER = '3';
+  const p = PropertiesService.getScriptProperties(), VER = '4';
   const old = p.getProperty('VER') !== VER, noKey = who.admin && rows_('부원').some(m => !m.key), fresh = !who.admin && !who.joined;
   if (!old && !noKey && !fresh) return;
   const lock = lock_();
@@ -233,6 +234,13 @@ const ADMIN_ = {
     if (fresh.length) addMany_('일정', fresh.map(e => Object.assign(e, { by: name_(who), created: now_() })));
     return fresh.length + '개를 추가했어요.' + (list.length > fresh.length ? ' 이미 있는 ' + (list.length - fresh.length) + '개는 건너뛰었어요.' : '');
   },
+  /** 문의에 답하고 끝난 것으로 표시해요. 답은 문의한 사람에게만 보여요. */
+  answerAsk(a) {
+    const q = find_('문의', a.id), reply = text_(a.reply, 1000);
+    update_('문의', q.id, { reply: reply, done: now_() });
+    return () => '처리했어요. ' + (reply ? push_([{ id: q.personId }], '문의에 답이 왔어요', '앱의 마이 화면에서 확인해 주세요.') : '');
+  },
+  reopenAsk(a) { find_('문의', a.id); update_('문의', a.id, { done: '' }); return '다시 열었어요.'; },
   removeEvent(a) { find_('일정', a.id); removeWhere_('일정', e => e.id === a.id); return '삭제했어요.'; },
   /** 자기평가를 아직 안 낸 사람에게 알려요. */
   remind(a) {
@@ -244,7 +252,7 @@ const ADMIN_ = {
   removeMember(a) {
     find_('부원', a.id);
     ['확인', '참여'].forEach(s => removeWhere_(s, r => r.seniorId === a.id));
-    ['평가', '알림'].forEach(s => removeWhere_(s, r => r.personId === a.id));
+    ['평가', '알림', '문의'].forEach(s => removeWhere_(s, r => r.personId === a.id));
     removeWhere_('부원', x => x.id === a.id);
     return '삭제했어요.';
   },
@@ -293,7 +301,7 @@ const ADMIN_ = {
   removeSenior(a) {
     find_('선배', a.id);
     ['메시지', '확인', '참여', '추천'].forEach(s => removeWhere_(s, r => r.seniorId === a.id));
-    removeWhere_('알림', r => r.personId === a.id);
+    ['알림', '문의'].forEach(s => removeWhere_(s, r => r.personId === a.id));
     removeWhere_('선배', r => r.id === a.id);
     return '삭제했어요.';
   },
@@ -409,6 +417,19 @@ const SENIOR_ = {
     if (f.kind === 'file') try { DriveApp.getFileById(f.ref).setTrashed(true); } catch (err) { /* 이미 지워진 파일 */ }
     return '자료를 지웠어요.';
   },
+  /** 앱에서 생긴 문제나 바라는 점 */
+  ask(a, me) {
+    if (rows_('문의').filter(q => q.personId === me.id && !q.done).length >= 10) throw new Error('아직 처리 중인 문의가 10개예요. 답을 받은 뒤 다시 보내 주세요.');
+    const kind = a.kind === '개선' ? '개선' : '문제';
+    add_('문의', { personId: me.id, by: me.name, kind: kind, text: need_(a.text, '문의 내용', 1000), device: text_(a.device, 60), created: now_() });
+    const what = '새 문의: ' + me.name + (kind === '개선' ? ' (개선 의견)' : ' (문제)'), text = text_(a.text, 1000);
+    return () => { push_([{ id: 'admin' }], what, text); mailLeader_(what, text + '\n\n쓰는 기기: ' + (text_(a.device, 60) || '모름')); return '동장에게 보냈어요.'; };
+  },
+  removeAsk(a, me, stored, who) {
+    if (find_('문의', a.id).personId !== me.id && !who.admin) throw new Error('내가 보낸 문의만 지울 수 있어요.');
+    removeWhere_('문의', q => q.id === a.id);
+    return '지웠어요.';
+  },
   saveEmail(a, me) { update_(me.table, me.id, { email: email_(a.email) }); return '저장했어요.'; },
   seen(a, me) {
     const ok = rows_('활동').some(r => r.id === a.id) || rows_('메시지').some(r => r.id === a.id && r.seniorId === me.id);
@@ -449,6 +470,7 @@ function view_(who) {
     activities: rows_('활동').sort((x, y) => (y.date + y.created).localeCompare(x.date + x.created)),
     events: rows_('일정').sort((x, y) => (x.start + x.time).localeCompare(y.start + y.time)),
     files: rows_('자료').map(f => ({ id: f.id, activityId: f.activityId, by: f.by, title: f.title, kind: f.kind, url: f.kind === 'link' ? f.ref : '', size: f.size, mine: f.personId === own })),
+    asks: rows_('문의').filter(q => who.admin || q.personId === own).reverse(),
     mine: own ? evals.filter(e => e.personId === own) : []
   };
   if (who.admin) return Object.assign(out, {
@@ -691,6 +713,14 @@ function mail_(list, subject, body) {
   });
   const none = list.length - to.length;
   return '메일 ' + sent + '명 발송' + (failed ? ', ' + failed + '명 실패' : '') + (none ? ', ' + none + '명은 이메일 없음' : '') + '.';
+}
+/** 동장에게 메일. 앱에 적은 알림 메일이 없으면 시트 주인의 주소로 보내요. */
+function mailLeader_(subject, body) {
+  try {
+    const id = PropertiesService.getScriptProperties().getProperty('LEADER'), me = people_().find(p => p.id === id);
+    const to = (me && me.email) || SpreadsheetApp.getActiveSpreadsheet().getOwner().getEmail();
+    if (to) MailApp.sendEmail({ to: to, name: CLUB, subject: '[' + CLUB + '] ' + subject, body: body + '\n\n앱의 마이 화면 맨 아래에서 답할 수 있어요.' });
+  } catch (err) { /* 메일이 안 가도 문의는 저장돼 있어요 */ }
 }
 function grade_(v) { if (['1', '2', '3'].indexOf(String(v)) < 0) throw new Error('학년을 골라 주세요.'); return String(v); }
 function newKey_() { return Utilities.getUuid().replace(/-/g, '').toLowerCase(); }

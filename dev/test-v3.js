@@ -15,11 +15,12 @@ const key = l => l.split('k=')[1], errs = [], shot = process.env.SHOTS;
   ok(AD, 'addPeople', { grade: '1', names: '예시하나, 예시두리' }); ok(AD, 'addPeople', { grade: '2', names: '예시세나' }); ok(AD, 'addPeople', { grade: '3', names: '예시선배' });
   ok(AD, 'saveActivity', { date: '2026-12-10', title: '예전 활동', body: '예전 내용', by: '예시하나', questions: '무엇을 했나요?', target: ['1'], due: '' });
   const old = ok(AD, 'load'), p0 = await open(desk, AD); for (const t of ['acts', 'people', 'home']) await tab(p0, t); await tab(p0, 'acts'); await p0.click('[data-fn=editAct] >> nth=0'); await p0.click('[data-fn=cancel]');
+  if (old.v === 3) { await tab(p0, 'my'); assert(!(await p0.textContent('main')).includes('문의')); }
   if (!old.v) assert.equal(await p0.locator('#tabs [data-a=cal]').count(), 0);
-  if (old.v === 2) { const m = await open(phone, key(old.members[0].link)); await tab(m, 'works'); await tab(m, 'tasks'); ok(key(old.members.find(x => x.name === '예시하나').link), 'saveEval', { activityId: old.activities[0].id, answers: [{ q: '무엇을 했나요?', a: '예전 답' }] }); }
+  if (old.v >= 2) { const m = await open(phone, key(old.members[0].link)); await tab(m, 'tasks'); ok(key(old.members.find(x => x.name === '예시하나').link), 'saveEval', { activityId: old.activities[0].id, answers: [{ q: '무엇을 했나요?', a: '예전 답' }] }); }
   // 새 코드
   ctx = g.load(fs.readFileSync('dev/google/Code.gs', 'utf8')); let A = ok(AD, 'load');
-  assert.equal(A.v, 3); assert.equal(A.seniors[0].link, old.seniors[0].link); if (old.v === 2) { assert.deepEqual(A.members.map(m => m.link), old.members.map(m => m.link)); assert.equal(A.evals.length, 1); }
+  assert.equal(A.v, 3); assert.equal(A.asks.length, 0); assert.equal(A.seniors[0].link, old.seniors[0].link); if (old.v >= 2) { assert.deepEqual(A.members.map(m => m.link), old.members.map(m => m.link)); assert.equal(A.evals.length, 1); }
   assert.deepEqual(A.activities[0].title, '예전 활동'); assert.equal(g.T.부원.rows[0].length, 11);
   const M = n => ok(AD, 'load').members.find(m => m.name === n), K = n => key(M(n).link), SK = key(A.seniors[0].link);
   // 동장: 기수, 부동장, 나 고르기
@@ -52,14 +53,20 @@ const key = l => l.split('k=')[1], errs = [], shot = process.env.SHOTS;
   await s.reload(); await s.waitForTimeout(500); await tab(s, 'acts'); await s.locator('article', { hasText: '스트룹' }).locator('[data-fn=evals]').click(); await s.waitForSelector('text=참가자를 모집'); await pic(s, 'sub-evals');
   // 마이페이지
   await m.reload(); await m.waitForTimeout(500); await tab(m, 'my'); assert.equal(await m.locator('details').count(), 1); await m.click('summary'); assert((await m.textContent('details')).includes('연습 효과')); await m.waitForSelector('#push h2'); await pic(m, 'my', 1);
-  await tab(p, 'my'); await p.reload(); await p.waitForTimeout(600); await tab(p, 'my'); assert((await p.textContent('main')).includes('내가 써야 할')); await p.click('[data-fn=writeEval] >> nth=0'); await p.fill('[name=ans0]', '동장도 씀'); await p.click('form .go'); await done(p); assert.equal(ok(AD, 'load').mine.length, old.v === 2 ? 2 : 1);
+  await tab(p, 'my'); await p.reload(); await p.waitForTimeout(600); await tab(p, 'my'); assert((await p.textContent('main')).includes('내가 써야 할')); await p.click('[data-fn=writeEval] >> nth=0'); await p.fill('[name=ans0]', '동장도 씀'); await p.click('form .go'); await done(p); assert.equal(ok(AD, 'load').mine.length, old.v >= 2 ? 2 : 1);
   // 알림
   const cr = require('crypto'), dev = (k, n) => { const d = cr.createECDH('prime256v1'); d.generateKeys(); return ok(k, 'savePush', { endpoint: 'https://fcm.googleapis.com/fcm/send/' + n, p256dh: d.getPublicKey('base64url'), auth: cr.randomBytes(16).toString('base64url') }); };
   dev(K('예시두리'), 'two'); dev(SK, 'sen'); dev(AD, 'boss'); const sent = f => { g.pushes.length = 0; const n = f().note; return [g.pushes.map(x => x.url.split('/').pop()).sort().join(), n]; };
   assert.equal(sent(() => ok(sk, 'saveEvent', { title: '새 모임', start: '2027-01-08', kind: 'club', notify: true }))[0], 'boss,sen,two'); assert.equal(sent(() => ok(AD, 'remind', { activityId: act.id }))[0], ''); assert.equal(sent(() => ok(AD, 'saveActivity', { ...act, gens: ['18'], target: [], notify: true }))[0], 'boss,sen,two'); assert.equal(sent(() => ok(SK, 'reply', { text: '답' }))[0], 'boss'); assert.equal(sent(() => ok(AD, 'send', { to: [A.seniors[0].id], text: 'x' }))[0], 'sen');
   g.setCode(q => /two/.test(q.url) ? 410 : q.payload ? 400 : 201); const r = sent(() => ok(AD, 'saveEvent', { title: '또', start: '2027-01-09', kind: 'club', notify: true })); assert.equal(r[0], 'sen,sen,two'); assert(r[1].includes('1대 발송')); assert.equal(g.T.알림.rows.length - 1, 2);
+  // 문의: 동장만 읽음
+  await m.reload(); await m.waitForTimeout(500); await tab(m, 'my'); await m.selectOption('form [name=kind]', '개선'); await m.fill('form [name=text]', '달력에서 주별로도 보고 싶어요.'); await pic(m, 'ask', 1); g.setCode(() => 201); g.pushes.length = 0; await m.click('form .go'); await m.waitForSelector('text=내가 보낸 문의'); assert(g.pushes.some(x => /boss/.test(x.url))); assert.equal(g.pushes.length, 1); assert.equal(g.mails.at(-1).to, 'owner@example.com'); assert(g.mails.at(-1).body.includes('주별로도') && /브라우저/.test(g.mails.at(-1).body));
+  assert(ctx.api(K('예시두리'), 'load').includes('주별로도')); for (const k of [sk, K('예시하나'), SK]) assert(!ctx.api(k, 'load').includes('주별로도'), 'ask leaked');
+  const qid = ok(AD, 'load').asks[0].id; for (const k of [sk, SK, K('예시하나')]) { assert(call(k, 'answerAsk', { id: qid, reply: 'x' }).error); assert(call(k, 'removeAsk', { id: qid }).error); }
+  await p.reload(); await p.waitForTimeout(600); await tab(p, 'home'); await p.click('[data-fn=asks]'); await p.waitForSelector('#asks .card'); await pic(p, 'asks'); await p.click('[data-fn=answerAsk]'); await p.fill('[name=reply]', '좋아요, 다음에 넣을게요.'); await p.click('form .go'); await done(p);
+  await m.reload(); await m.waitForTimeout(500); await tab(m, 'my'); assert((await m.textContent('main')).includes('좋아요, 다음에 넣을게요.')); ok(AD, 'reopenAsk', { id: qid });
   // 나쁜 주소, 지워진 활동 보호, 백업
-  assert(call(AD, 'removeActivity', { id: act.id }).error); await p.evaluate(() => { window.CP = ''; Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.CP = t; return Promise.resolve(); } } }); }); await tab(p, 'people'); await p.click('[data-fn=backup]'); await p.waitForFunction(() => window.CP); const bk = await p.evaluate(() => window.CP); for (const n in g.T) delete g.T[n]; const rs = ok(AD, 'restore', { data: bk }); assert.equal(rs.events.length, 9); assert.equal(rs.files.length, 2); assert.equal(rs.activities.length, 2);
+  assert(call(AD, 'removeActivity', { id: act.id }).error); await p.evaluate(() => { window.CP = ''; Object.defineProperty(navigator, 'clipboard', { value: { writeText: t => { window.CP = t; return Promise.resolve(); } } }); }); await tab(p, 'people'); await p.click('[data-fn=backup]'); await p.waitForFunction(() => window.CP); const bk = await p.evaluate(() => window.CP); for (const n in g.T) delete g.T[n]; const rs = ok(AD, 'restore', { data: bk }); assert.equal(rs.events.length, 9); assert.equal(rs.files.length, 2); assert.equal(rs.asks.length, 1); assert.equal(rs.activities.length, 2);
   for (const q of [m, s, sn, p]) for (const t of await q.locator('#tabs button').evaluateAll(l => l.map(x => x.dataset.a))) { await tab(q, t); assert.equal(await q.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, t + ' overflow'); }
   console.log('events', rs.events.length, 'errors', errs); await b.close(); srv.close();
 })().catch(e => { console.error(e, errs); process.exit(1); });
