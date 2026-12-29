@@ -194,7 +194,7 @@ function evalState(a) {
 function tasks() {
   const list = mine(), card = a => cloud('<p class="meta">' + evalState(a) + '</p><h2>' + esc(a.title) + '</h2><p class="meta">' + esc(a.date) + ' 활동 · 질문 ' + qs(a).length + '개</p>', evalBtn(a));
   const done = list.filter(a => sent(myEv(a))), todo = list.filter(a => !done.includes(a)).sort((x, y) => (x.due || '9').localeCompare(y.due || '9'));
-  return (D.me.grade === '1' && !D.me.field ? '<div style="margin-bottom:24px">' + cloud('<h2>희망 분야와 진로를 알려 주세요</h2><p class="meta">동장만 볼 수 있어요.</p>', btn('쓰기', 'profile', '', 'go')) + '</div>' : '') + '<h2 class="sec">써야 할 자기평가 <span class="meta">' + todo.length + '개</span></h2><div class="grid">' + (todo.map(card).join('') || '<div class="card">다 냈어요! 새 과제가 올라오면 여기에 떠요.</div>') + '</div>' +
+  return (D.me.grade === '1' && !D.me.field ? '<div style="margin-bottom:24px">' + cloud('<h2>희망 분야와 진로를 알려 주세요</h2><p class="meta">동장과 부동장만 볼 수 있어요.</p>', btn('쓰기', 'profile', '', 'go')) + '</div>' : '') + '<h2 class="sec">써야 할 자기평가 <span class="meta">' + todo.length + '개</span></h2><div class="grid">' + (todo.map(card).join('') || '<div class="card">다 냈어요! 새 과제가 올라오면 여기에 떠요.</div>') + '</div>' +
     (done.length ? '<h2 class="sec" style="margin-top:26px">제출한 자기평가</h2><div class="grid">' + done.map(card).join('') + '</div>' : '');
 }
 /* 질문이 나중에 바뀌어도 예전 답을 최대한 이어서 보여 줘요. */
@@ -308,7 +308,7 @@ function myPage() {
   const role = D.role === 'admin' ? '동장' : me.sub ? '부동장' : me.role || (me.grade === '3' ? '선배' : '동원');
   const by = a => a.by.split(',').map(x => x.trim()).includes(me.name), work = a => D.works.filter(w => w.activityId === a.id && (D.role !== 'admin' || w.seniorId === me.id));
   const list = D.activities.filter(a => by(a) || sent(myEv(a)) || work(a).length || filesOf(a).some(f => f.mine));
-  let h = form ? '' : '<div class="two" style="margin-bottom:26px"><div class="card"><h2>' + esc(me.name) + '</h2><dl>' + row('기수', me.gen && me.gen + '기') + row('학년', me.grade + '학년') + row('역할', role) + row('희망 분야', me.field) + row('희망 진로', me.career) + row('알림 메일', me.email) + '</dl><div class="row">' + (me.grade === '1' ? btn('희망 분야와 진로', 'profile') : '') + btn(me.email ? '알림 메일 바꾸기' : '알림 메일 받기', 'email') + '</div><p class="meta" style="margin-top:10px">' + (D.role === 'admin' ? '기수와 학년은 동원 화면에서 고칠 수 있어요.' : '이름, 기수, 학년이 틀리면 동장에게 알려 주세요.') + '</p></div>' + push + '</div>';
+  let h = form ? '' : '<div class="two" style="margin-bottom:26px"><div class="card"><h2>' + esc(me.name) + '</h2><dl>' + row('기수', me.gen && me.gen + '기') + row('학년', me.grade + '학년') + row('역할', role) + row('희망 분야', me.field) + row('희망 진로', me.career) + row('알림 메일', me.email) + '</dl><div class="row">' + (me.grade === '1' ? btn('희망 분야와 진로', 'profile') : '') + btn(me.email ? '알림 메일 바꾸기' : '알림 메일 받기', 'email') + (D.role === 'sub' && D.members.some(m => m.grade === '1' && m.field !== undefined) ? btn('1학년 희망 분야 보기', 'profiles') : '') + '</div><p class="meta" style="margin-top:10px">' + (D.role === 'admin' ? '기수와 학년은 동원 화면에서 고칠 수 있어요.' : '이름, 기수, 학년이 틀리면 동장에게 알려 주세요.') + '</p></div>' + push + '</div>';
   if (D.role === 'admin' && !form) { const t = mine().filter(a => !sent(myEv(a))); if (t.length) h += '<h2 class="sec">내가 써야 할 자기평가</h2><div class="grid" style="margin-bottom:26px">' + t.map(a => cloud('<p class="meta">' + evalState(a) + '</p><h2>' + esc(a.title) + '</h2>', evalBtn(a))).join('') + '</div>'; }
   h += '<div class="calhead"><h2>참여한 활동 <span class="meta">' + list.length + '개</span></h2>' + (D.mine.some(sent) ? btn('쓴 글 전체 복사', 'copyMine') : '') + '</div><div class="grid">' + (list.map(a => {
     const e = myEv(a), f = filesOf(a).filter(x => x.mine);
@@ -331,12 +331,12 @@ function myRecords() {
     (l.map(x => cloud('<p class="meta">' + esc(x.a.date) + '</p><h2>' + esc(x.a.title) + '</h2>' + answers(qa(x.e)))).join('') || '<p>자기평가를 제출하면 활동별로 여기에 모여요.</p>') + '</div>';
 }
 function profileForm() {
-  return '<form class="panel" data-op="saveProfile"><h2>희망 분야와 진로</h2><p class="meta">다른 동원과 선배에게는 보이지 않고 동장만 볼 수 있어요. 나중에 바꿔도 돼요.</p>' + field('희망 분야', 'field', D.me.field, 'required maxlength="100" placeholder="예: 신경과학, 약학"') + '<label>희망 진로<textarea name="career" required maxlength="500" placeholder="예: 신약을 개발하는 연구원. 아직 고민 중이면 그렇게 써도 돼요.">' + esc(D.me.career) + '</textarea></label>' + end;
+  return '<form class="panel" data-op="saveProfile"><h2>희망 분야와 진로</h2><p class="meta">다른 동원과 선배에게는 보이지 않고 동장과 부동장만 볼 수 있어요. 나중에 바꿔도 돼요.</p>' + field('희망 분야', 'field', D.me.field, 'required maxlength="100" placeholder="예: 신경과학, 약학"') + '<label>희망 진로<textarea name="career" required maxlength="500" placeholder="예: 신약을 개발하는 연구원. 아직 고민 중이면 그렇게 써도 돼요.">' + esc(D.me.career) + '</textarea></label>' + end;
 }
-/* 동장만 보는 1학년 희망 분야 모음 */
+/* 동장과 부동장이 보는 1학년 희망 분야 모음 */
 function profilesPanel() {
   const all = D.members.filter(m => m.grade === '1'), done = all.filter(m => m.field), none = all.filter(m => !m.field);
-  return '<div class="panel"><h2>1학년 희망 분야와 진로</h2><p class="meta" style="margin-bottom:12px">' + done.length + '/' + all.length + '명 작성. 동장 화면에만 보여요.' + (none.length ? '<br>아직: ' + esc(none.map(m => m.name).join(', ')) : '') + '</p>' + done.map(m => box('<b>' + esc(m.name) + '</b> <span class="tag">' + esc(m.field) + '</span>', m.career)).join('') + '<div class="row">' + btn('닫기', 'cancel') + '</div></div>';
+  return '<div class="panel"><h2>1학년 희망 분야와 진로</h2><p class="meta" style="margin-bottom:12px">' + done.length + '/' + all.length + '명 작성. 동장과 부동장 화면에만 보여요.' + (none.length ? '<br>아직: ' + esc(none.map(m => m.name).join(', ')) : '') + '</p>' + done.map(m => box('<b>' + esc(m.name) + '</b> <span class="tag">' + esc(m.field) + '</span>', m.career)).join('') + '<div class="row">' + btn('닫기', 'cancel') + '</div></div>';
 }
 function emailForm() {
   return '<form class="panel" data-op="saveEmail"><h2>알림 메일</h2><p class="meta">새 활동 알림과 자기평가 모음을 받을 주소예요.</p>' + field('이메일', 'email', D.me.email, 'type="email"') + end;

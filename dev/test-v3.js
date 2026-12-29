@@ -41,7 +41,9 @@ const key = l => l.split('k=')[1], errs = [], shot = process.env.SHOTS;
   // 부동장 권한 경계
   const sk = K('예시세나'); for (const [o, a] of [['removeActivity', { id: act.id }], ['addPeople', { grade: '1', names: 'x' }], ['setSub', { id: M('예시두리').id }], ['returnAll', {}], ['removeMember', { id: M('예시두리').id }], ['send', {}], ['resetKey', { id: M('예시두리').id }], ['setLeader', { id: M('예시세나').id }], ['restore', { data: '{}' }], ['detail', { all: true }], ['detail', { personId: M('예시하나').id }]]) assert(call(sk, o, a).error, 'sub must not ' + o);
   ok(K('예시두리'), 'saveProfile', { field: '분야비밀', career: '진로비밀' }); ok(AD, 'send', { to: [A.seniors[0].id], text: '쪽지비밀' }); ok(SK, 'saveWork', { date: '2026-12-20', text: '선배기록비밀', activityId: act.id });
-  for (const k of [sk, K('예시하나')]) { const t = ctx.api(k, 'load'); assert(!/비밀/.test(t)); assert(!t.includes(SK)); assert(!t.includes(K('예시두리'))); assert(!t.includes('"ref"')); } assert(!/분야비밀|진로비밀/.test(ctx.api(SK, 'load')));
+  { const t = ctx.api(sk, 'load'); assert(t.includes('분야비밀') && t.includes('진로비밀') && !/쪽지비밀|선배기록비밀/.test(t)); await s.reload(); await s.waitForTimeout(500); await tab(s, 'my'); await s.click('[data-fn=profiles]'); assert((await s.textContent('.panel')).includes('진로비밀')); await s.click('.panel [data-fn=cancel]'); }
+  assert(!/비밀/.test(ctx.api(K('예시하나'), 'load')));
+  for (const k of [sk, K('예시하나')]) { const t = ctx.api(k, 'load'); assert(!t.includes(SK)); assert(!t.includes(K('예시두리'))); assert(!t.includes('"ref"')); } assert(!/분야비밀|진로비밀/.test(ctx.api(SK, 'load')));
   for (const o of ['saveEvent', 'addEvents', 'saveActivity', 'remind', 'detail', 'removeEvent']) assert(call(K('예시두리'), o, { activityId: act.id, id: ev[0].id }).error, 'member must not ' + o);
   // 동원: 소감 + 파일
   const m = await open(phone, K('예시두리')); await m.click('[data-fn=writeEval] >> nth=0'); await pic(m, 'write'); 

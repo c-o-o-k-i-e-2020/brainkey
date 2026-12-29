@@ -6,7 +6,7 @@ const SHEETS = {
   선배: ['id', 'name', 'email', 'field', 'key', 'joined', 'gen'],
   활동: ['id', 'date', 'title', 'body', 'link', 'by', 'ask', 'created', 'tags', 'questions', 'due', 'target', 'gens'], // ask 는 예전 버전 칸이라 비워 둬요
   추천: ['id', 'seniorId', 'activityId', 'reason', 'created'],
-  부원: ['id', 'name', 'grade', 'role', 'email', 'key', 'joined', 'field', 'career', 'gen', 'sub'], // field, career 는 본인과 동장에게만 보내요
+  부원: ['id', 'name', 'grade', 'role', 'email', 'key', 'joined', 'field', 'career', 'gen', 'sub'], // field, career 는 본인, 동장, 부동장에게만 보내요
   메시지: ['id', 'seniorId', 'from', 'activityId', 'text', 'created'],
   확인: ['id', 'seniorId', 'targetId', 'created'],
   참여: ['id', 'seniorId', 'activityId', 'date', 'text', 'created'],
@@ -400,7 +400,7 @@ const SENIOR_ = {
   saveProfile(a, me) {
     if (me.grade !== '1') throw new Error('1학년만 쓸 수 있어요.');
     update_(me.table, me.id, { field: need_(a.field, '희망 분야', 100), career: need_(a.career, '희망 진로', 500) });
-    return '저장했어요. 동장만 볼 수 있어요.';
+    return '저장했어요. 동장과 부동장만 볼 수 있어요.';
   },
   /** 활동에 PPT, 대본 같은 자료 올리기. 동아리 사람 모두가 볼 수 있어요. */
   addFile(a, me, stored) {
@@ -483,7 +483,7 @@ function view_(who) {
     const recs = rows_('추천'), open = out.activities.concat(recs).map(x => x.id);
     return Object.assign(out, {
       role: 'sub', evals: state, recs: recs, messages: [], seen: rows_('확인').filter(x => open.indexOf(x.targetId) >= 0), works: rows_('참여').filter(mine),
-      members: rows_('부원').sort(byName_).map(m => ({ id: m.id, name: m.name, grade: m.grade, gen: m.gen, role: m.role })),
+      members: rows_('부원').sort(byName_).map(m => ({ id: m.id, name: m.name, grade: m.grade, gen: m.gen, role: m.role, field: m.field, career: m.career })),
       seniors: rows_('선배').sort(byName_).map(s => ({ id: s.id, name: s.name, gen: s.gen, field: s.field }))
     });
   }
