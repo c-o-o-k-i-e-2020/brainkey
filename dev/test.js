@@ -1,10 +1,9 @@
 const {chromium,devices}=require('/opt/node22/lib/node_modules/playwright');const vm=require('vm'),fs=require('fs'),http=require('http'),cr=require('crypto'),path=require('path'),assert=require('assert');
-const T={},props={ADMIN:'a'.repeat(32),URL:'https://script.google.com/macros/s/AKfycbTESTTESTTESTTEST123/exec'},mails=[];
-const tab=g=>({appendRow:r=>g.push(r.map(String)),setFrozenRows(){},getDataRange:()=>({getDisplayValues:()=>g.map(r=>r.slice())}),getLastRow:()=>g.length,getMaxRows:()=>1e6,deleteRow:i=>g.splice(i-1,1),getRange:r=>({setNumberFormat(){return this},setValues(v){g[r-1]=v[0].map(String);return this}})});
-const ctx=vm.createContext({SpreadsheetApp:{getActiveSpreadsheet:()=>({getSheetByName:n=>T[n],insertSheet:n=>T[n]=tab([])})},PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k]||null})},MailApp:{getRemainingDailyQuota:()=>100,sendEmail:m=>mails.push(m)},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},Utilities:{getUuid:()=>cr.randomUUID(),formatDate:d=>new Date(+d+324e5).toISOString().slice(0,16).replace('T',' ')},ContentService:{MimeType:{JSON:1},createTextOutput:t=>({setMimeType:()=>t})}});
+const g=require('./fake-google.js')({ADMIN:'a'.repeat(32),URL:'https://script.google.com/macros/s/AKfycbTESTTESTTESTTEST123/exec'}),{T,props,mails}=g;
+let ctx;
 const PAGE='http://localhost:8123/brainkey/';
 props.APP=PAGE;
-vm.runInContext(fs.readFileSync('dev/google/Code.gs','utf8'),ctx);
+ctx=g.load(fs.readFileSync('dev/google/Code.gs','utf8'));
 const srv=http.createServer((q,r)=>{let p=new URL(q.url,'http://x').pathname.replace('/brainkey/','');p=p||'index.html';const f='./'+p;if(!fs.existsSync(f)){r.writeHead(404);return r.end()}const t={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png','.webmanifest':'application/manifest+json'}[path.extname(f)];r.writeHead(200,{'content-type':t+'; charset=utf-8'});r.end(fs.readFileSync(f))}).listen(8123);
 let html=false;
 const wire=async c=>{await c.route(/script\.google\.com/,async r=>{assert.equal(r.request().method(),'POST','no preflight');if(html)return r.fulfill({contentType:'text/html',headers:{'access-control-allow-origin':'*'},body:'<html>login'});await r.fulfill({contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:ctx.doPost({postData:{contents:r.request().postData()}})})});await c.route(/fonts\./,r=>r.abort())};
@@ -27,7 +26,7 @@ ctx.api(props.ADMIN,'send',{to:[S().find(x=>x.name==='다른선배').id],text:'�
 const [p,pc]=await open(devices['Pixel 7'],s.link);await p.waitForSelector('article');await p.screenshot({path:'/tmp/senior.png',fullPage:true});
 assert(!(await p.evaluate(()=>JSON.stringify(localStorage))).includes('비밀메시지'));
 await p.click('[data-fn=seen]');await p.waitForTimeout(400);
-await p.click('#tabs [data-a=works]');await p.click('[data-fn=newWork]');await p.selectOption('[name=activityId]',{index:1});await p.fill('[name=text]','이상치 처리 방법을 제안함');await p.click('form .go');await p.waitForSelector('form',{state:'detached'});
+await p.click('#tabs [data-a=my]');await p.click('main [data-a=works]');await p.click('[data-fn=newWork]');await p.selectOption('[name=activityId]',{index:1});await p.fill('[name=text]','이상치 처리 방법을 제안함');await p.click('form .go');await p.waitForSelector('form',{state:'detached'});
 await a.evaluate(()=>BRAINKEY_STATE.refresh());await a.waitForTimeout(500);await a.click('#tabs [data-a=acts]');const t=await a.textContent('article');assert(t.includes('1/2명 확인')&&t.includes('이상치 처리'),t);
 // offline via service worker
 await p.evaluate(()=>navigator.serviceWorker.ready);await p.reload();await p.waitForTimeout(500);await pc.unroute(/script\.google\.com/);await pc.setOffline(true);await p.reload();await p.waitForSelector('article');await p.waitForTimeout(500);assert((await p.textContent('#bar')).includes('지난번'),'offline bar');await pc.setOffline(false);await wire(pc);

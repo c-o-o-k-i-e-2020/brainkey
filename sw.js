@@ -21,3 +21,13 @@ self.addEventListener('fetch', e => {
     return Promise.race([net.catch(() => old), slow.then(() => old)]);
   })());
 });
+
+/* 폰 알림 */
+self.addEventListener('push', e => {
+  let d = {}; try { d = e.data ? e.data.json() : {}; } catch (x) { /* 내용 없는 알림 */ }
+  e.waitUntil(self.registration.showNotification(d.title || 'BRAINKEY에 새 소식이 있어요', { body: d.body || '앱을 열어 확인해 주세요.', icon: 'icon-192.png', lang: 'ko' }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(l => l.length ? l[0].focus() : self.clients.openWindow('./')));
+});

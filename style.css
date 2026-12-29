@@ -11,7 +11,7 @@ header svg{width:118px;height:84px;flex:none}
 nav{position:fixed;inset:auto 0 0;background:#fff;border-top:1px solid var(--line);border-radius:24px 24px 0 0;z-index:3;padding-bottom:env(safe-area-inset-bottom)}
 #tabs{display:flex;justify-content:space-around;max-width:560px}
 nav button{flex:1;background:none!important;border:0;border-radius:0;min-height:58px;padding:6px 2px;color:var(--soft)}
-nav button span{display:inline-block;padding:4px 14px;border-radius:20px}
+nav button span{display:inline-block;white-space:nowrap;padding:4px 14px;border-radius:20px}
 nav button[aria-current=true]{color:var(--ink)}nav button[aria-current=true] span{background:var(--pink)}
 main{padding-top:20px!important;padding-bottom:110px!important}
 button,input,textarea,select{font:inherit;color:inherit}
@@ -37,6 +37,23 @@ textarea{min-height:110px;resize:vertical}
 .card h2,.panel h2{font-size:20px}
 .meta{color:var(--soft);font-size:14px;margin:0}
 .txt{white-space:pre-wrap;margin:6px 0}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:12px 0 0}dt{color:var(--soft)}dd{margin:0}
+summary{cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}.big{font:400 20px "Jua","Apple SD Gothic Neo",sans-serif}
+.file{padding:8px 0}.file button{min-height:40px;padding:4px 12px}.file a{padding:8px 12px}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:0 14px}
+.calhead{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}.calhead h2{font-size:22px}.sp{flex:1}.ic{width:44px;padding:0;font-size:24px;line-height:1}
+.cal{background:#fff;border-radius:26px;overflow:hidden;box-shadow:0 4px 18px #d99aae1f}
+.wk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));grid-template-rows:34px repeat(3,21px) 20px;border-top:1px solid var(--line)}
+.wk.head{grid-template-rows:auto;border:0;text-align:center;padding:10px 0;color:var(--soft);font-size:14px}
+.day{grid-row:1/-1;border-radius:0;background:none;padding:4px;min-height:0;display:flex;flex-direction:column;justify-content:space-between;align-items:center;border-left:1px solid var(--line)}
+.wk .day:first-child{border-left:0}.day b{font-weight:400;min-width:26px;line-height:26px;border-radius:13px;text-align:center}.day i{font-style:normal;font-size:12px;line-height:16px;color:var(--soft)}
+.day.sun b{color:var(--deep)}.day.out b{opacity:.45}.day.now b{background:var(--ink);color:#fff}.day[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--deep)}
+.prep{background:rgb(255 217 138 / .5)}
+.bar{pointer-events:none;margin:1px 3px;padding:0 6px;border-radius:7px;font-size:12px;line-height:19px;white-space:nowrap;overflow:hidden;z-index:1}
+.bar.l{margin-left:0;border-radius:0 7px 7px 0}.bar.r{margin-right:0;border-radius:7px 0 0 7px}.bar.l.r{border-radius:0}
+.k-club{background:#ffc9d8}.k-school{background:#c5e6fb}.k-exam{background:#ffb98f}.k-act{background:#cdeed8}.k-due{background:#fff;box-shadow:inset 0 0 0 1px var(--deep)}.k-etc{background:#e9e4e6}
+.keys{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px}.keys i,.dot{display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:6px;vertical-align:-1px}
+@media(max-width:500px){.bar{padding:0 3px;margin:1px;font-size:11px;letter-spacing:-.04em;text-overflow:clip}nav button span{padding:4px 9px}}
 .q{margin:12px 0 2px;font-weight:700}
 .clip{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .new{color:var(--deep)}

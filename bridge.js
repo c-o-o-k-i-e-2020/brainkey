@@ -26,6 +26,7 @@ addEventListener('hashchange', () => { if (parse(location.hash)) location.reload
 
 const CACHE = link ? 'bk-data-' + link.k.slice(0, 8) : '', DRAFT = link ? 'bk-draft-' + link.k.slice(0, 8) : '';
 function forget() {
+  if (!guest && 'serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then(r => r && r.pushManager && r.pushManager.getSubscription()).then(s => s && s.unsubscribe()).catch(() => {});
   put(localStorage, CACHE, null); put(localStorage, DRAFT, null); put(sessionStorage, 'bk-now', null);
   if (!guest) put(localStorage, 'bk-link', null);
   history.replaceState(null, '', location.pathname);
@@ -43,12 +44,13 @@ const guestBar = () => guest ? bar('다른 사람의 링크를 이 창에서만 
 function badge(d) {
   if (guest || !navigator.setAppBadge || d.role === 'admin') return;
   const seen = new Set(d.seen.map(x => x.targetId));
-  const n = d.role === 'member' ? d.activities.filter(a => a.questions && a.target.includes(d.me.grade) && !d.evals.some(e => e.activityId === a.id && e.state === '제출')).length : d.recs.concat(d.messages.filter(m => m.from === '동장')).filter(x => !seen.has(x.id)).length;
+  const must = a => a.questions && (a.gens ? a.gens.split(',').includes(d.me.gen) : (a.target || '').includes(d.me.grade));
+  const n = d.role === 'member' || d.role === 'sub' ? d.activities.filter(a => must(a) && !(d.mine || d.evals).some(e => e.activityId === a.id && e.state === '제출')).length : d.recs.concat(d.messages.filter(m => m.from === '동장')).filter(x => !seen.has(x.id)).length;
   (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
 }
 
 async function ask(op, a) {
-  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 30000);
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), op === 'file' || op === 'addFile' ? 240000 : 45000);
   let text;
   try {
     /* text/plain 이라야 구글이 다른 주소에서 온 요청을 받아 줘요. */
@@ -57,11 +59,11 @@ async function ask(op, a) {
   } finally { clearTimeout(t); }
   try { return JSON.parse(text); } catch (e) { return { error: '구글 쪽 설정을 확인해 주세요. 배포의 액세스 권한이 "모든 사용자"인지, 새 버전으로 배포했는지 보면 돼요.' }; }
 }
-let first = true;
+let first = true, LAST = null;
 async function api(op, a) {
   const old = op === 'load' ? get(localStorage, CACHE) : null;
   /* 처음 열 때는 지난번 내용을 바로 띄우고, 뒤에서 새 내용을 받아요. */
-  if (first && old) { first = false; setTimeout(() => window.BRAINKEY_STATE.refresh(), 0); return JSON.stringify(old); }
+  if (first && old) { first = false; setTimeout(() => window.BRAINKEY_STATE.refresh(), 0); LAST = old; return JSON.stringify(old); }
   first = false;
   let r;
   try { r = await ask(op, a); } catch (e) {
@@ -71,7 +73,7 @@ async function api(op, a) {
   }
   guestBar();
   if (r.badKey) { forget(); welcome(r.error); return new Promise(() => {}); }
-  if (!r.error) { put(localStorage, CACHE, Object.assign({}, r, { note: '' })); badge(r); }
+  if (r.role) { put(localStorage, CACHE, Object.assign({}, r, { note: '', detail: undefined })); badge(r); LAST = r; }
   return JSON.stringify(r);
 }
 window.google = { script: { run: { withSuccessHandler(ok) { let bad = () => {}; const r = { withFailureHandler(f) { bad = f; return r; }, api(k, op, a) { api(op, a).then(ok, bad); } }; return r; } } } };
@@ -119,7 +121,34 @@ function foot() {
   }
   main.append(f);
 }
-window.BRAINKEY_DRAWN = () => { foot(); clearTimeout(draftT); draftT = setTimeout(keep, 100); };
+/* 이 기기의 알림 켜기, 끄기 (마이 화면) */
+const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+let pushBusy = false;
+async function pushBox(msg) {
+  const el = $('#push'); if (!el || !LAST || !LAST.pushKey) return;
+  const card = (text, buttons) => { el.className = 'card'; el.innerHTML = '<h2>폰·노트북 알림</h2><p class="txt"></p><p class="new" role="status"></p><div class="row"></div>'; el.querySelector('.txt').textContent = text; el.querySelector('.new').textContent = msg || ''; (buttons || []).forEach(x => { const b = button(x[0], x[1]); if (x[2]) b.className = 'go'; el.querySelector('.row').append(b); }); };
+  if (guest) return card('다른 사람의 링크를 보는 중에는 알림을 켤 수 없어요.');
+  if (kakao) return card('카카오톡 안에서는 알림을 켤 수 없어요. 맨 아래 버튼으로 브라우저에서 연 다음 앱으로 설치해 주세요.');
+  if (ios && !installed) return card('아이폰은 홈 화면에 추가한 앱에서만 알림을 켤 수 있어요. 사파리의 공유 버튼에서 "홈 화면에 추가"를 누르고, 새로 생긴 아이콘으로 열어 주세요.');
+  if (!('PushManager' in window) || !('Notification' in window) || !('serviceWorker' in navigator)) return card('이 브라우저는 알림을 지원하지 않아요. 아이폰은 iOS 16.4 이상, 갤럭시는 크롬이나 삼성 인터넷에서 돼요.');
+  if (Notification.permission === 'denied') return card('이 기기에서 BRAINKEY 알림이 막혀 있어요. 폰 설정의 알림에서 허용으로 바꿔 주세요.');
+  const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription().catch(() => null);
+  if (!$('#push')) return;
+  const run = async (f, wait) => { if (pushBusy) return; pushBusy = true; $('#push .new').textContent = wait; let t; try { t = await f(); } catch (e) { t = e.name === 'NotAllowedError' ? '알림을 허용해야 켤 수 있어요.' : '처리하지 못했어요. 잠시 뒤 다시 눌러 주세요.'; } pushBusy = false; pushBox(t); };
+  const send = async (op, a) => { const r = await ask(op, a || {}); if (r.role) { LAST = r; put(localStorage, CACHE, Object.assign({}, r, { note: '' })); } return r.error || r.note; };
+  if (sub && Notification.permission === 'granted' && LAST.devices.includes(sub.endpoint)) return card('이 기기에서 알림을 받고 있어요.', [
+    ['시험 알림 보내기', () => run(() => send('testPush'), '보내는 중이에요.')],
+    ['알림 끄기', () => run(async () => { await sub.unsubscribe(); return send('removePush', { endpoint: sub.endpoint }); }, '끄는 중이에요.')]
+  ]);
+  card('새 활동, 일정, 마감 안내를 이 기기의 알림으로 받아요.', [['알림 켜기', () => run(async () => {
+    if (await Notification.requestPermission() !== 'granted') return '알림을 허용해야 켤 수 있어요.';
+    const r = await navigator.serviceWorker.ready; if (sub) await sub.unsubscribe();
+    const s = await r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(LAST.pushKey) });
+    return send('savePush', { endpoint: s.endpoint, p256dh: b64(s.getKey('p256dh')), auth: b64(s.getKey('auth')) });
+  }, '켜는 중이에요.'), true]]);
+}
+window.BRAINKEY_DRAWN = () => { foot(); if (!pushBusy) pushBox(); clearTimeout(draftT); draftT = setTimeout(keep, 100); };
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

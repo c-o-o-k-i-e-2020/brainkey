@@ -2,15 +2,23 @@
 const $ = s => document.querySelector(s), main = $('#main'), SOLO = !!window.BRAINKEY_SOLO;
 const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const today = () => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-'); };
-let D = null, tab = 'home', open = '', form = null, busy = false, dirty = false, toastT, last = '', wide = {}, saved = null, DET = [];
+let D = null, tab = 'home', open = '', form = null, busy = false, dirty = false, toastT, last = '', wide = {}, saved = null, DET = [], month = '', day = '', GOT = {};
 
 /* 예전 구글 코드와 연결돼 있으면 자기평가 기능을 숨겨요. */
 const NEW = () => D.v >= 2;
 const qs = a => String(a.questions || '').split('\n').filter(Boolean);
-const asked = a => qs(a).length ? D.members.filter(m => a.target.includes(m.grade)) : [];
+const V3 = () => D.v >= 3;
+const boss = () => D.role === 'admin' || D.role === 'sub';
+const student = () => D.role === 'member' || D.role === 'sub';
+const mustWrite = (a, p) => !!p && p.grade !== '3' && qs(a).length > 0 && (a.gens ? a.gens.split(',').includes(p.gen) : (a.target || '').includes(p.grade));
+const asked = a => D.members.filter(m => mustWrite(a, m));
+/* 내가 쓴 자기평가 */
+const myEv = a => (D.mine || D.evals).find(e => e.activityId === a.id);
+const filesOf = a => (D.files || []).filter(f => f.activityId === a.id);
+const gradeTxt = p => [p.gen && p.gen + '기', p.grade && p.grade + '학년'].filter(Boolean).join(' · ');
 const evOf = (a, p) => (D.evals || []).find(e => e.activityId === a && (!p || e.personId === p));
 const sent = e => !!e && e.state === '제출';
-const mine = () => D.activities.filter(a => qs(a).length && a.target.includes(D.me.grade));
+const mine = () => D.activities.filter(a => mustWrite(a, D.me));
 const missing = a => asked(a).filter(m => !sent(evOf(a.id, m.id)));
 const qa = e => { try { return JSON.parse(e.answers); } catch (x) { return []; } };
 const lastQ = () => (D.activities.find(a => qs(a).length) || {}).questions || '';
@@ -60,38 +68,50 @@ function actCard(a, admin) {
   if (rec) h += box('<b>선배에게 추천하는 이유</b>', rec.reason);
   if (admin && NEW() && qs(a).length) {
     const all = asked(a), un = missing(a);
-    h += box('<b>자기평가 ' + (all.length - un.length) + '/' + all.length + '명 제출</b>' + (a.due ? ' <span class="meta">' + esc(a.due) + '까지</span>' : ''), un.length ? '아직: ' + un.map(m => m.name).join(', ') : all.length ? '모두 냈어요!' : '아직 대상 동원이 없어요.', '<div class="row" style="margin-top:6px">' + btn('답 보기', 'evals', a.id) + (un.length ? btn('재촉 문구 복사', 'nag', a.id) : '') + '</div>');
+    h += box('<b>자기평가 ' + (all.length - un.length) + '/' + all.length + '명 제출</b>' + (a.due ? ' <span class="meta">' + esc(a.due) + '까지</span>' : ''), un.length ? '아직: ' + un.map(m => m.name).join(', ') : all.length ? '모두 냈어요!' : '아직 대상 동원이 없어요.', '<div class="row" style="margin-top:6px">' + btn('답 보기', 'evals', a.id) + (un.length ? (V3() ? btn('알림 보내기', 'remind', a.id) : '') + btn('재촉 문구 복사', 'nag', a.id) : '') + '</div>');
   }
+  h += fileBox(a);
   if (admin) {
     D.recs.filter(r => r.activityId === a.id).forEach(r => h += box('<b>' + esc(senior(r.seniorId).name) + ' 선배</b> <span class="meta">' + recState(r) + '</span>', r.reason, SOLO ? '<div class="row" style="margin-top:6px">' + btn('카톡 문구 복사', 'copyRec', r.id) + '</div>' : ''));
     if (!SOLO) {
       const un = D.seniors.filter(s => !seenBy(a.id, s.id));
       if (D.seniors.length) h += '<p class="meta" style="margin-top:8px">' + (D.seniors.length - un.length) + '/' + D.seniors.length + '명 확인' + (un.length ? ' · 아직 ' + esc(un.map(s => s.name).join(', ')) : '') + '</p>';
-      D.works.filter(w => w.activityId === a.id).forEach(w => h += box('<b>' + esc(senior(w.seniorId).name) + ' 선배의 참여 기록</b> <span class="meta">' + esc(w.date) + '</span>', w.text));
+      if (D.role === 'admin') D.works.filter(w => w.activityId === a.id).forEach(w => h += box('<b>' + esc(senior(w.seniorId).name) + ' 선배의 참여 기록</b> <span class="meta">' + esc(w.date) + '</span>', w.text));
     }
-    h += '<div class="row">' + (D.seniors.length ? btn('선배별 추천', 'rec', a.id, 'go') : '') + btn('단톡 문구 복사', 'copyAct', a.id) + btn('수정', 'editAct', a.id) + del('delAct', a.id) + '</div>';
+    h += '<div class="row">' + (D.seniors.length ? btn('선배별 추천', 'rec', a.id, 'go') : '') + btn('단톡 문구 복사', 'copyAct', a.id) + btn('수정', 'editAct', a.id) + (D.role === 'admin' ? del('delAct', a.id) : '') + (V3() ? btn('자료 올리기', 'addFile', a.id) : '') + (V3() && mustWrite(a, D.me) ? evalBtn(a) : '') + '</div>';
   } else if (D.role === 'member') {
-    if (mine().includes(a)) h += '<div class="row">' + evalBtn(a) + '</div>';
-  } else h += '<div class="row">' + (isNew ? btn('확인했어요', 'seen', a.id, 'go') : '') + btn('내 참여 기록 남기기', 'newWork', a.id) + '</div>';
+    if (V3() || mine().includes(a)) h += '<div class="row">' + (mine().includes(a) ? evalBtn(a) : '') + (V3() ? btn('자료 올리기', 'addFile', a.id) : '') + '</div>';
+  } else h += '<div class="row">' + (isNew ? btn('확인했어요', 'seen', a.id, 'go') : '') + btn('내 참여 기록 남기기', 'newWork', a.id) + (V3() ? btn('자료 올리기', 'addFile', a.id) : '') + '</div>';
   return h + '</article>';
 }
-function evalBtn(a) { const e = evOf(a.id); return btn(sent(e) ? '자기평가 고치기' : e ? '이어 쓰기' : '자기평가 쓰기', 'writeEval', a.id, sent(e) ? '' : 'go'); }
+function fileBox(a) {
+  const l = filesOf(a), size = f => f.size > 1e6 ? (f.size / 1e6).toFixed(1) + 'MB' : Math.ceil(f.size / 1e3) + 'KB';
+  if (!l.length) return '';
+  return '<div class="box"><b>자료</b> <span class="meta">동아리 사람 모두 볼 수 있어요</span>' + l.map(f => '<div class="todo file"><span>' + esc(f.title) + '<br><span class="meta">' + esc(f.by) + (f.size ? ' · ' + size(f) : ' · 링크') + '</span></span><span class="names">' +
+    (f.kind === 'link' ? (/^https:/.test(f.url) ? '<a target="_blank" rel="noopener" href="' + esc(f.url) + '">열기</a>' : '') : btn(GOT[f.id] ? '저장하기' : '받기', 'getFile', f.id, GOT[f.id] ? 'go' : '')) + (f.mine || D.role === 'admin' ? del('delFile', f.id) : '') + '</span></div>').join('') + '</div>';
+}
+function fileForm(a) {
+  return '<form class="panel" data-op="addFile"><h2>자료 올리기</h2><p class="meta">' + esc(a.title) + ' · 동아리 사람 모두 볼 수 있어요.</p>' + hid('activityId', a.id) +
+    '<label>파일 (PPT, 대본, PDF, 한글 등 20MB까지)<input type="file" name="file" accept=".ppt,.pptx,.key,.pdf,.doc,.docx,.hwp,.hwpx,.xls,.xlsx,.txt,.png,.jpg,.jpeg,.zip"></label><p class="meta" style="margin-top:16px">파일이 크면 링크로 올려도 돼요.</p>' +
+    field('자료 이름', 'title', '', 'maxlength="100" placeholder="예: 발표 대본"') + field('링크', 'link', '', 'type="url" placeholder="https://"') + '<div class="row"><button class="go">올리기</button>' + btn('취소', 'cancel') + '</div></form>';
+}
+function evalBtn(a) { const e = myEv(a); return btn(sent(e) ? '자기평가 고치기' : e ? '이어 쓰기' : '자기평가 쓰기', 'writeEval', a.id, sent(e) ? '' : 'go'); }
 function evalState(a) {
-  const e = evOf(a.id);
+  const e = myEv(a);
   if (sent(e)) return '제출함 · ' + esc(e.submitted);
   return '<span class="new">' + (e ? '임시 저장됨' : '아직 안 씀') + (a.due ? ' · ' + esc(a.due) + (a.due < today() ? ' 마감이 지났어요' : '까지') : '') + '</span>';
 }
 function tasks() {
   const list = mine(), card = a => cloud('<p class="meta">' + evalState(a) + '</p><h2>' + esc(a.title) + '</h2><p class="meta">' + esc(a.date) + ' 활동 · 질문 ' + qs(a).length + '개</p>', evalBtn(a));
-  const done = list.filter(a => sent(evOf(a.id))), todo = list.filter(a => !done.includes(a)).sort((x, y) => (x.due || '9').localeCompare(y.due || '9'));
+  const done = list.filter(a => sent(myEv(a))), todo = list.filter(a => !done.includes(a)).sort((x, y) => (x.due || '9').localeCompare(y.due || '9'));
   return (D.me.grade === '1' && !D.me.field ? '<div style="margin-bottom:24px">' + cloud('<h2>희망 분야와 진로를 알려 주세요</h2><p class="meta">동장만 볼 수 있어요.</p>', btn('쓰기', 'profile', '', 'go')) + '</div>' : '') + '<h2 class="sec">써야 할 자기평가 <span class="meta">' + todo.length + '개</span></h2><div class="grid">' + (todo.map(card).join('') || '<div class="card">다 냈어요! 새 과제가 올라오면 여기에 떠요.</div>') + '</div>' +
     (done.length ? '<h2 class="sec" style="margin-top:26px">제출한 자기평가</h2><div class="grid">' + done.map(card).join('') + '</div>' : '');
 }
 /* 질문이 나중에 바뀌어도 예전 답을 최대한 이어서 보여 줘요. */
 function evalForm(a) {
-  const e = evOf(a.id), old = e ? qa(e) : [], now = qs(a);
+  const e = myEv(a), old = e ? qa(e) : [], now = qs(a);
   const ans = (q, i) => { const x = old.find(o => o.q === q) || (old[i] && !now.includes(old[i].q) ? old[i] : null); return x ? x.a : ''; };
-  return '<form class="panel" data-op="saveEval"><p class="meta">' + esc(a.date) + ' 활동</p><h2>' + esc(a.title) + '</h2><p class="txt">' + esc(a.body) + '</p>' + (/^https?:/.test(a.link) ? '<p style="margin:0"><a target="_blank" rel="noopener" href="' + esc(a.link) + '">자료 열기</a></p>' : '') + hid('activityId', a.id) +
+  return '<form class="panel" data-op="saveEval"><p class="meta">' + esc(a.date) + ' 활동</p><h2>' + esc(a.title) + '</h2><p class="txt">' + esc(a.body) + '</p>' + (V3() ? '<p class="meta">쓴 글은 동장과 부동장만 볼 수 있어요.</p>' : '') + (/^https?:/.test(a.link) ? '<p style="margin:0"><a target="_blank" rel="noopener" href="' + esc(a.link) + '">자료 열기</a></p>' : '') + hid('activityId', a.id) +
     now.map((q, i) => '<label><b>' + (i + 1) + '. ' + esc(q) + '</b><textarea name="ans' + i + '" data-q="' + esc(q) + '" maxlength="2000" placeholder="내가 직접 하고 느낀 것을 구체적으로">' + esc(ans(q, i)) + '</textarea></label>').join('') +
     '<div class="row"><button class="go">제출</button>' + (sent(e) ? '' : '<button name="draft" value="1">임시 저장</button>') + btn('취소', 'cancel') + '</div></form>';
 }
@@ -102,15 +122,89 @@ function evalsOf(a) {
   return btn('← 활동', 'tab', 'acts') + '<h2 class="sec" style="margin:14px 0 4px">' + esc(a.title) + '</h2><p class="meta" style="margin-bottom:14px">자기평가 ' + (asked(a).length - missing(a).length) + '/' + asked(a).length + '명 제출</p><div class="grid">' +
     (asked(a).map(m => {
       const e = evOf(a.id, m.id), d = e && DET.find(x => x.id === e.id);
-      return cloud('<h2>' + esc(m.name) + '</h2><p class="meta">' + esc(m.grade) + '학년 · ' + (sent(e) ? esc(e.submitted) + ' 제출' + (a.due && e.submitted.slice(0, 10) > a.due ? ' (늦음)' : '') : e ? '쓰는 중' : '아직 안 씀') + '</p>' + (d ? answers(qa(d)) : ''));
+      return cloud('<h2>' + esc(m.name) + '</h2><p class="meta">' + esc(gradeTxt(m)) + ' · ' + (sent(e) ? esc(e.submitted) + ' 제출' + (a.due && e.submitted.slice(0, 10) > a.due ? ' (늦음)' : '') : e ? '쓰는 중' : '아직 안 씀') + '</p>' + (d ? answers(qa(d)) : ''));
     }).join('') || '<p class="meta">아직 대상 동원이 없어요.</p>') + '</div>';
 }
 /* 동장이 보는 1·2학년 한 명 */
 function memberPage(m) {
   const list = D.activities.filter(a => asked(a).includes(m) || evOf(a.id, m.id));
-  return btn('← 동원', 'person', '') + '<div class="card" style="margin:12px 0 24px"><h2>' + esc(m.name) + '</h2><p class="meta">' + esc([m.grade + '학년', m.role, m.email || '이메일 없음', m.joined ? '앱에 들어왔어요' : '아직 앱에 안 들어왔어요'].filter(Boolean).join(' · ')) + '</p><div class="row">' + btn('초대 문구 복사', 'invite', m.id, 'go') + btn('수정', 'editMember', m.id) + btn('링크 새로 발급', 'resetKey', m.id, 'bad') + '</div>' + (m.field ? box('<b>희망 분야: ' + esc(m.field) + '</b>', m.career) : '') + '</div><h2 class="sec">자기평가</h2>' +
+  return btn('← 동원', 'person', '') + '<div class="card" style="margin:12px 0 24px"><h2>' + esc(m.name) + '</h2><p class="meta">' + esc([gradeTxt(m), m.role, m.sub ? '부동장 권한 있음' : '', m.email || '이메일 없음', m.joined ? '앱에 들어왔어요' : '아직 앱에 안 들어왔어요'].filter(Boolean).join(' · ')) + '</p><div class="row">' + btn('초대 문구 복사', 'invite', m.id, 'go') + btn('수정', 'editMember', m.id) + (V3() ? btn(m.sub ? '부동장 권한 빼기' : '부동장 권한 주기', 'setSub', m.id, 'bad') : '') + btn('링크 새로 발급', 'resetKey', m.id, 'bad') + '</div>' + (m.field ? box('<b>희망 분야: ' + esc(m.field) + '</b>', m.career) : '') + '</div><h2 class="sec">자기평가</h2>' +
     (DET.some(d => d.personId === m.id) ? '<div class="row" style="margin:0 0 12px">' + btn('전체 복사', 'copyEvals', m.id) + '</div>' : '') + '<div class="grid">' +
     (list.map(a => { const e = evOf(a.id, m.id), d = e && DET.find(x => x.id === e.id); return cloud('<p class="meta">' + esc(a.date) + ' · ' + (sent(e) ? '제출함' : e ? '쓰는 중' : '아직 안 씀') + '</p><h2>' + esc(a.title) + '</h2>' + (d ? answers(qa(d)) : '')); }).join('') || '<p class="meta">아직 질문을 넣은 활동이 없어요.</p>') + '</div>';
+}
+function gensForm() {
+  return '<form class="panel" data-op="setGens"><h2>기수 한꺼번에 넣기</h2><p class="meta">기수가 비어 있는 사람에게만 들어가요. 다른 사람은 이름을 눌러 따로 고치면 돼요.</p>' + ['1', '2', '3'].map(g => field(g + '학년은 몇 기인가요?', 'g' + g, '', 'inputmode="numeric" maxlength="4" placeholder="숫자만"')).join('') + end;
+}
+/* ---------- 달력 ---------- */
+const KIND = { club: '동아리', school: '학교', exam: '시험', etc: '기타', act: '한 활동', due: '자기평가 마감' };
+const plus = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const dow = d => new Date(d + 'T00:00:00Z').getUTCDay();
+const kor = d => +d.slice(5, 7) + '월 ' + +d.slice(8) + '일 (' + '일월화수목금토'[dow(d)] + ')';
+const inPrep = d => D.events.find(e => e.kind === 'exam' && +e.prep && d < e.start && d >= plus(e.start, -e.prep));
+const items = () => D.events.map(e => Object.assign({ ev: true }, e))
+  .concat(D.activities.map(a => ({ id: a.id, title: a.title, start: a.date, end: a.date, kind: 'act', time: '' })))
+  .concat(D.activities.filter(a => a.due && (boss() ? qs(a).length : mine().includes(a))).map(a => ({ id: a.id, title: a.title + ' 마감', start: a.due, end: a.due, kind: 'due', time: '' })));
+function calendar() {
+  if (!month) month = today().slice(0, 7);
+  const first = month + '-01', all = items(), from = plus(first, -dow(first)), last = plus(plus(first, 31).slice(0, 7) + '-01', -1), LANES = 3;
+  let h = '<div class="calhead">' + btn('‹', 'month', '-1', 'ic" aria-label="이전 달') + '<h2>' + month.slice(0, 4) + '년 ' + +month.slice(5) + '월</h2>' + btn('›', 'month', '1', 'ic" aria-label="다음 달') + btn('오늘', 'month', '0') + '<span class="sp"></span>' + (boss() ? btn('일정 추가', 'newEvent', day, 'go') + btn('여러 개 넣기', 'manyEvents') : '') + '</div>';
+  h += '<div class="cal"><div class="wk head">' + [...'일월화수목금토'].map(x => '<span>' + x + '</span>').join('') + '</div>';
+  for (let w = from; w <= last; w = plus(w, 7)) {
+    const we = plus(w, 6), lanes = [], more = {}, bars = [];
+    all.filter(e => e.start <= we && e.end >= w).sort((a, b) => a.start.localeCompare(b.start) || b.end.localeCompare(a.end) || (a.time || '').localeCompare(b.time || '')).forEach(e => {
+      const s = e.start < w ? 0 : dow(e.start), t = e.end > we ? 6 : dow(e.end);
+      let n = 0; while (lanes[n] !== undefined && lanes[n] >= s) n++;
+      if (n >= LANES) { for (let i = s; i <= t; i++) more[i] = (more[i] || 0) + 1; return; }
+      lanes[n] = t;
+      bars.push('<span class="bar k-' + e.kind + (e.start < w ? ' l' : '') + (e.end > we ? ' r' : '') + '" style="grid-column:' + (s + 1) + '/' + (t + 2) + ';grid-row:' + (n + 2) + '">' + esc(e.title) + '</span>');
+    });
+    h += '<div class="wk">';
+    for (let i = 0; i < 7; i++) {
+      const d = plus(w, i), p = inPrep(d), n = all.filter(e => e.start <= d && e.end >= d).length;
+      h += '<button type="button" data-fn="day" data-a="' + d + '" class="day' + (d.slice(0, 7) !== month ? ' out' : '') + (p ? ' prep' : '') + (d === today() ? ' now' : '') + (i === 0 ? ' sun' : '') + '" aria-pressed="' + (d === day) + '" aria-label="' + kor(d) + (p ? ', 수행 기간' : '') + ', 일정 ' + n + '개" style="grid-column:' + (i + 1) + '"><b>' + +d.slice(8) + '</b>' + (more[i] ? '<i>+' + more[i] + '</i>' : '') + '</button>';
+    }
+    h += bars.join('') + '</div>';
+  }
+  h += '</div><p class="meta keys">' + ['club', 'school', 'exam', 'act', 'due', 'etc'].map(k => '<span><i class="k-' + k + '"></i>' + KIND[k] + '</span>').join('') + '<span><i class="prep"></i>수행 기간</span></p>';
+  const a = day || first, b = day || last, list = all.filter(e => e.start <= b && e.end >= a).sort((x, y) => (x.start + (x.time || '')).localeCompare(y.start + (y.time || ''))), prep = day && inPrep(day);
+  h += '<div class="calhead" style="margin-top:24px"><h2>' + (day ? kor(day) : +month.slice(5) + '월 일정') + '</h2>' + (day ? btn('이달 전체 보기', 'day', day) : '') + '</div>' + (prep ? '<p class="meta" style="margin-bottom:10px">' + esc(prep.title) + ' 전 수행 기간이에요.</p>' : '');
+  return h + '<div class="card">' + (list.map(e => '<div class="todo"><span><i class="dot k-' + e.kind + '"></i>' + esc(e.title) + '<br><span class="meta">' + kor(e.start) + (e.end !== e.start ? ' ~ ' + kor(e.end) : '') + (e.time ? ' ' + esc(e.time) : '') + ' · ' + KIND[e.kind] + (e.place ? ' · ' + esc(e.place) : '') + '</span>' + (e.note ? '<br><span class="txt">' + esc(e.note) + '</span>' : '') + '</span>' + (e.ev ? (boss() ? btn('수정', 'editEvent', e.id) : '') : btn('보기', 'goAct', e.id)) + '</div>').join('') || '아직 일정이 없어요.') + '</div>';
+}
+function eventForm(e) {
+  return '<form class="panel" data-op="saveEvent"><h2>' + (e.id ? '일정 수정' : '일정 추가') + '</h2>' + hid('id', e.id) + field('일정 이름', 'title', e.title, 'required maxlength="100"') +
+    '<label>종류<select name="kind">' + ['club', 'school', 'exam', 'etc'].map(k => '<option value="' + k + '"' + (k === (e.kind || 'club') ? ' selected' : '') + '>' + KIND[k] + '</option>').join('') + '</select></label><div class="pair">' +
+    field('시작하는 날', 'start', e.start || today(), 'type="date" required') + field('끝나는 날 (하루면 비워 두기)', 'end', e.end && e.end !== e.start ? e.end : '', 'type="date"') + field('시간 (선택)', 'time', e.time, 'type="time"') + field('장소 (선택)', 'place', e.place, 'maxlength="100"') + '</div>' +
+    area('메모 (선택)', 'note', e.note, '') + '<div id="prepbox"' + (e.kind === 'exam' ? '' : ' hidden') + '>' + field('시험 며칠 전부터 수행 기간으로 칠할까요?', 'prep', e.prep === undefined || e.prep === '' ? '14' : e.prep, 'type="number" min="0" max="60"') + '</div>' +
+    '<label class="ck" style="margin-top:10px"><input type="checkbox" name="notify">알림을 켠 모두에게 알리기</label><div class="row"><button class="go">저장</button>' + btn('취소', 'cancel') + (e.id ? del('delEvent', e.id) : '') + '</div></form>';
+}
+function manyForm() {
+  return '<form class="panel" data-op="addEvents"><h2>일정 여러 개 넣기</h2><p class="meta">한 줄에 하나씩 적어요. 이름에 고사나 시험이 들어가면 시험으로 들어가고, 나머지는 학교 일정이 돼요. 종류를 정하려면 끝에 | 동아리 처럼 적어 주세요.</p>' + area('일정', 'lines', '', '2027-03-02 입학식\n2027-04-26 ~ 2027-04-30 1차 지필고사\n2027-03-10 첫 모임 | 동아리') + '<p class="new" id="lineErr" role="alert"></p>' + end;
+}
+/* 한 줄을 일정으로. 못 읽으면 null */
+function parseLine(line) {
+  const m = line.trim().match(/^(\d{4})[-./]\s?(\d{1,2})[-./]\s?(\d{1,2})\.?(?:\s*~\s*(?:(\d{4})[-./]\s?)?(?:(\d{1,2})[-./]\s?)?(\d{1,2})\.?)?\s+(.+)$/);
+  if (!m) return null;
+  const p = x => String(x).padStart(2, '0'), start = m[1] + '-' + p(m[2]) + '-' + p(m[3]), end = m[6] ? (m[4] || m[1]) + '-' + p(m[5] || m[2]) + '-' + p(m[6]) : start;
+  if ([start, end].some(d => isNaN(Date.parse(d + 'T00:00:00Z')) || plus(d, 0) !== d) || end < start) return null;
+  const [title, k] = m[7].split('|').map(x => x.trim()), named = Object.keys(KIND).slice(0, 4).find(x => KIND[x] === k);
+  if (!title || (k && !named)) return null;
+  return { title, start, end, kind: named || (/고사|시험|지필/.test(title) && !/모의|학력평가/.test(title) ? 'exam' : 'school') };
+}
+/* ---------- 마이페이지 ---------- */
+function myPage() {
+  const me = D.me, push = '<section id="push"></section>';
+  if (!me) return '<div class="panel"><h2>나는 누구인가요?</h2><p class="meta">동원 목록에서 나를 고르면 내 마이페이지가 생겨요. 목록에 없으면 동원에서 먼저 추가해 주세요.</p><div class="names" style="margin-top:12px">' + (D.members.map(m => btn(esc(m.name), 'setLeader', m.id)).join('') || btn('동원 추가', 'addPeople', '', 'go')) + '</div></div>' + push;
+  const row = (k, v) => v ? '<dt>' + k + '</dt><dd>' + esc(v) + '</dd>' : '';
+  const role = D.role === 'admin' ? '동장' : me.sub ? '부동장' : me.role || (me.grade === '3' ? '선배' : '동원');
+  const by = a => a.by.split(',').map(x => x.trim()).includes(me.name), work = a => D.works.filter(w => w.activityId === a.id && (D.role !== 'admin' || w.seniorId === me.id));
+  const list = D.activities.filter(a => by(a) || sent(myEv(a)) || work(a).length || filesOf(a).some(f => f.mine));
+  let h = form ? '' : '<div class="two" style="margin-bottom:26px"><div class="card"><h2>' + esc(me.name) + '</h2><dl>' + row('기수', me.gen && me.gen + '기') + row('학년', me.grade + '학년') + row('역할', role) + row('희망 분야', me.field) + row('희망 진로', me.career) + row('알림 메일', me.email) + '</dl><div class="row">' + (me.grade === '1' ? btn('희망 분야와 진로', 'profile') : '') + btn(me.email ? '알림 메일 바꾸기' : '알림 메일 받기', 'email') + '</div><p class="meta" style="margin-top:10px">' + (D.role === 'admin' ? '기수와 학년은 동원 화면에서 고칠 수 있어요.' : '이름, 기수, 학년이 틀리면 동장에게 알려 주세요.') + '</p></div>' + push + '</div>';
+  if (D.role === 'admin' && !form) { const t = mine().filter(a => !sent(myEv(a))); if (t.length) h += '<h2 class="sec">내가 써야 할 자기평가</h2><div class="grid" style="margin-bottom:26px">' + t.map(a => cloud('<p class="meta">' + evalState(a) + '</p><h2>' + esc(a.title) + '</h2>', evalBtn(a))).join('') + '</div>'; }
+  h += '<div class="calhead"><h2>참여한 활동 <span class="meta">' + list.length + '개</span></h2>' + (D.mine.some(sent) ? btn('쓴 글 전체 복사', 'copyMine') : '') + '</div><div class="grid">' + (list.map(a => {
+    const e = myEv(a), f = filesOf(a).filter(x => x.mine);
+    return '<details class="card"><summary><span class="meta">' + esc(a.date) + '</span><br><b class="big">' + esc(a.title) + '</b><br><span class="meta">' + [by(a) && '진행', sent(e) && '자기평가 제출', work(a).length && '참여 기록', f.length && '자료 ' + f.length + '개'].filter(Boolean).join(' · ') + '</span></summary><p class="txt">' + esc(a.body) + '</p>' + (a.by ? '<p class="meta">진행: ' + esc(a.by) + '</p>' : '') + (sent(e) ? '<div class="box">' + answers(qa(e)) + '</div>' : '') + work(a).map(w => box('<b>내 참여 기록</b> <span class="meta">' + esc(w.date) + '</span>', w.text)).join('') + (f.length ? '<p class="meta" style="margin-top:10px">올린 자료: ' + esc(f.map(x => x.title).join(', ')) + '</p>' : '') + '<div class="row">' + btn('활동 보기', 'goAct', a.id) + '</div></details>';
+  }).join('') || '<p class="meta">자기평가를 내거나 진행한 사람에 이름이 있으면 여기에 모여요.</p>') + '</div>';
+  return h;
 }
 function linksForm() {
   const row = (p, g) => '<div class="todo"><span>' + esc(p.name) + ' <span class="meta">' + g + '학년' + (p.joined ? ' · 들어옴' : '') + '</span></span>' + btn('초대 문구 복사', 'invite', p.id, p.joined ? '' : 'go') + '</div>';
@@ -137,10 +231,11 @@ function profilesPanel() {
 function emailForm() {
   return '<form class="panel" data-op="saveEmail"><h2>알림 메일</h2><p class="meta">새 활동 알림과 자기평가 모음을 받을 주소예요.</p>' + field('이메일', 'email', D.me.email, 'type="email"') + end;
 }
+const gens = () => [...new Set(D.members.map(m => m.gen).filter(Boolean))].sort();
 function questionBox(a) {
-  return '<div class="box" style="margin-top:18px"><b>자기평가 질문 (선택)</b><p class="meta">1·2학년에게 과제로 떠요. 비워 두면 자기평가 없이 활동만 올라가요.</p>' +
-    '<textarea name="questions" aria-label="자기평가 질문" placeholder="한 줄에 질문 하나씩, 10개까지">' + esc(a.questions) + '</textarea><div class="row" style="margin-top:8px">' + btn(lastQ() ? '지난번 질문 넣기' : '예시 질문 넣기', 'fillQ') + '</div>' +
-    '<div class="row">' + ['1', '2'].map(g => '<label class="ck"><input type="checkbox" name="target" value="' + g + '"' + (!a.questions || a.target.includes(g) ? ' checked' : '') + '>' + g + '학년</label>').join('') + '</div>' + field('마감일 (선택)', 'due', a.due, 'type="date"') + '</div>';
+  return '<div class="box" style="margin-top:18px"><b>자기평가·소감 질문 (선택)</b><p class="meta">1·2학년에게 과제로 떠요. 비워 두면 자기평가 없이 활동만 올라가요.</p>' +
+    '<textarea name="questions" aria-label="자기평가 질문" placeholder="한 줄에 질문 하나씩, 10개까지">' + esc(a.questions) + '</textarea><div class="row" style="margin-top:8px">' + btn(lastQ() ? '지난번 질문 넣기' : '예시 질문 넣기', 'fillQ') + btn('소감 한 칸만 받기', 'fillOne') + '</div>' +
+    (V3() && gens().length ? '<div class="row">' + gens().map(g => '<label class="ck"><input type="checkbox" name="gens" value="' + esc(g) + '"' + (!a.questions || (a.gens ? a.gens.split(',').includes(g) : D.members.some(m => m.gen === g && (a.target || '').includes(m.grade))) ? ' checked' : '') + '>' + esc(g) + '기</label>').join('') + '</div>' : '<div class="row">' + ['1', '2'].map(g => '<label class="ck"><input type="checkbox" name="target" value="' + g + '"' + (!a.questions || a.target.includes(g) ? ' checked' : '') + '>' + g + '학년</label>').join('') + '</div>') + field('마감일 (선택)', 'due', a.due, 'type="date"') + '</div>';
 }
 function actForm(a) {
   return '<form class="panel" data-op="saveActivity"><h2>' + (a.id ? '활동 수정' : '활동 올리기') + '</h2>' + hid('id', a.id) +
@@ -150,7 +245,7 @@ function actForm(a) {
     field('진행한 사람', 'by', a.by, 'maxlength="100"') + '<div class="names" style="margin-top:8px">' + D.members.concat(D.seniors).map(m => btn(esc(m.name), 'pickBy', m.name)).join('') + '</div>' +
     field('자료 링크 (선택)', 'link', a.link, 'type="url" placeholder="구글 드라이브, 노션 등"') +
     (NEW() ? questionBox(a) : '') +
-    (SOLO ? '' : '<label class="ck" style="margin-top:10px"><input type="checkbox" name="notify"' + (a.id ? '' : ' checked') + '>' + (NEW() ? '선배와 자기평가 대상에게 메일로 알리기' : '모든 선배에게 메일로 알리기') + '</label>') + end;
+    (SOLO ? '' : '<label class="ck" style="margin-top:10px"><input type="checkbox" name="notify"' + (a.id ? '' : ' checked') + '>' + (V3() ? '선배와 자기평가 대상에게 알림과 메일 보내기' : NEW() ? '선배와 자기평가 대상에게 메일로 알리기' : '모든 선배에게 메일로 알리기') + '</label>') + end;
 }
 function recForm(a) {
   const list = D.seniors.map(s => ({ s, f: fit(a, s), r: recOf(a.id, s.id) })).sort((x, y) => y.f.length - x.f.length);
@@ -167,13 +262,13 @@ function workForm(w) {
   return '<form class="panel" data-op="saveWork"><h2>내 참여 기록</h2><p class="meta">내가 직접 한 일을 적어요.</p>' + hid('id', w.id) + field('날짜', 'date', w.date || today(), 'type="date" required') + '<label>관련 활동<select name="activityId">' + actOptions(w.activityId) + '</select></label>' + area('내가 한 일', 'text', w.text, '예: 반응 속도 데이터를 보고 이상치 처리 방법을 제안함') + end;
 }
 function seniorForm(s) {
-  return '<form class="panel" data-op="addSenior"><h2>선배 정보</h2>' + hid('id', s.id) + field('이름', 'name', s.name, 'required maxlength="30"') + field('희망 분야', 'field', s.field, 'maxlength="100" placeholder="예: 신경과학, 약학"') + (SOLO ? hid('email', s.email) : field('이메일 (알림용)', 'email', s.email, 'type="email"')) + end;
+  return '<form class="panel" data-op="addSenior"><h2>선배 정보</h2>' + hid('id', s.id) + field('이름', 'name', s.name, 'required maxlength="30"') + (V3() ? field('기수', 'gen', s.gen, 'inputmode="numeric" maxlength="4" placeholder="예: 18"') : '') + field('희망 분야', 'field', s.field, 'maxlength="100" placeholder="예: 신경과학, 약학"') + (SOLO ? hid('email', s.email) : field('이메일 (알림용)', 'email', s.email, 'type="email"')) + end;
 }
 function memberForm(m) {
-  return '<form class="panel" data-op="saveMember"><h2>동원 정보</h2>' + hid('id', m.id) + field('이름', 'name', m.name, 'required maxlength="30"') + gradeSel(m.grade).replace(/<option value="3".*?<\/option>/, '') + field('역할 (선택)', 'role', m.role, 'maxlength="30" placeholder="예: 부동장, 기록"') + (NEW() ? field('이메일 (알림과 돌려주기용, 선택)', 'email', m.email, 'type="email"') : '') + '<div class="row"><button class="go">저장</button>' + btn('취소', 'cancel') + del('delMember', m.id) + '</div></form>';
+  return '<form class="panel" data-op="saveMember"><h2>동원 정보</h2>' + hid('id', m.id) + field('이름', 'name', m.name, 'required maxlength="30"') + gradeSel(m.grade).replace(/<option value="3".*?<\/option>/, '') + (V3() ? field('기수', 'gen', m.gen, 'inputmode="numeric" maxlength="4" placeholder="예: 18"') : '') + field('역할 (선택)', 'role', m.role, 'maxlength="30" placeholder="예: 부동장, 기록"') + (NEW() ? field('이메일 (알림과 돌려주기용, 선택)', 'email', m.email, 'type="email"') : '') + '<div class="row"><button class="go">저장</button>' + btn('취소', 'cancel') + del('delMember', m.id) + '</div></form>';
 }
 function peopleForm() {
-  return '<form class="panel" data-op="addPeople"><h2>동원 추가</h2><p class="meta">이름을 쉼표나 줄바꿈으로 나눠서 한 번에 넣을 수 있어요.</p>' + gradeSel(1) + area('이름', 'names', '', '예: 김하나, 이두리, 박세나') + end;
+  return '<form class="panel" data-op="addPeople"><h2>동원 추가</h2><p class="meta">이름을 쉼표나 줄바꿈으로 나눠서 한 번에 넣을 수 있어요.</p>' + gradeSel(1) + (V3() ? field('기수', 'gen', '', 'inputmode="numeric" maxlength="4" placeholder="예: 18"') : '') + area('이름', 'names', '', '예: 김하나, 이두리, 박세나') + end;
 }
 function sendForm(ids) {
   const one = ids && D.seniors.find(s => s.id === ids);
@@ -192,14 +287,16 @@ function home() {
   if (NEW()) todo += D.activities.map(a => ({ a, n: missing(a).length })).filter(x => x.n).slice(0, 3).map(x => '<div class="todo"><span>' + esc(x.a.title) + ' 자기평가<br><span class="meta">' + x.n + '명이 아직 안 냈어요' + (x.a.due ? ' · ' + esc(x.a.due) + '까지' : '') + '</span></span>' + btn('보기', 'evals', x.a.id) + '</div>').join('');
   todo += cand.slice(0, 5).map(x => '<div class="todo"><span>' + esc(x.a.title) + '<br><span class="meta">분야가 맞는 선배: ' + esc(x.c.map(s => s.name).join(', ')) + '</span></span>' + btn('추천', 'rec', x.a.id, 'go') + '</div>').join('');
   if (SOLO) todo += wait.slice(0, 5).map(r => '<div class="todo"><span>' + esc(senior(r.seniorId).name) + ' 선배에게 전달<br><span class="meta">' + esc((act(r.activityId) || {}).title) + '</span></span>' + btn('문구 복사', 'copyRec', r.id) + '</div>').join('');
+  const next = V3() ? D.events.filter(e => e.end >= today()).slice(0, 3) : [];
+  if (next.length) h += '<h2 class="sec">다가오는 일정</h2><div class="card" style="margin-bottom:26px">' + next.map(e => '<div class="todo"><span><i class="dot k-' + e.kind + '"></i>' + esc(e.title) + '<br><span class="meta">' + kor(e.start) + (e.end !== e.start ? ' ~ ' + kor(e.end) : '') + (e.time ? ' ' + esc(e.time) : '') + '</span></span>' + btn('달력', 'openDay', e.start) + '</div>').join('') + '</div>';
   h += '<div class="two"><section><h2 class="sec">지금 할 일</h2><div class="card">' + (todo || '다 했어요! 새 활동을 올리면 여기에 할 일이 떠요.') + '</div></section><section><h2 class="sec">최근 활동</h2><div class="card">' +
     (D.activities.slice(0, 4).map(a => '<div class="todo"><span>' + esc(a.title) + '<br><span class="meta">' + esc(a.date + (a.tags ? ' · ' + a.tags : '')) + '</span></span>' + btn('보기', 'goAct', a.id) + '</div>').join('') || '<div class="todo"><span>아직 올린 활동이 없어요</span></div>') + '<div class="row">' + btn('활동 올리기', 'editAct', '', 'go') + '</div></div></section></div>';
   return h;
 }
 function people() {
   const g = n => D.members.filter(m => m.grade === n), sec = (t, list) => '<section style="margin-top:24px"><h2 class="sec">' + t + ' <span class="meta">' + list.length + '명</span></h2>';
-  let h = form ? '' : '<div class="row" style="margin:0">' + btn('동원 추가', 'addPeople', '', 'go') + (!SOLO && D.seniors.length ? btn('골라서 메시지 보내기', 'sendMany') : '') + (NEW() && (D.members.length || D.seniors.length) ? btn('전용 링크 나눠 주기', 'links') : '') + (NEW() && D.members.some(m => m.grade === '1') ? btn('1학년 희망 분야 보기', 'profiles') : '') + (NEW() && D.evals.some(sent) ? btn('자기평가 돌려주기', 'returnAll') : '') + '</div>';
-  ['1', '2'].forEach(n => h += sec(n + '학년', g(n)) + (g(n).length ? '<div class="card names">' + g(n).map(m => btn(esc(m.name) + (m.role ? ' <span class="meta">' + esc(m.role) + '</span>' : ''), NEW() ? 'person' : 'editMember', m.id)).join('') + '</div>' : '<p class="meta">아직 없어요.</p>') + '</section>');
+  let h = form ? '' : '<div class="row" style="margin:0">' + btn('동원 추가', 'addPeople', '', 'go') + (!SOLO && D.seniors.length ? btn('골라서 메시지 보내기', 'sendMany') : '') + (NEW() && (D.members.length || D.seniors.length) ? btn('전용 링크 나눠 주기', 'links') : '') + (V3() && D.members.concat(D.seniors).some(m => !m.gen) ? btn('기수 한꺼번에 넣기', 'setGens') : '') + (NEW() && D.members.some(m => m.grade === '1') ? btn('1학년 희망 분야 보기', 'profiles') : '') + (NEW() && D.evals.some(sent) ? btn('자기평가 돌려주기', 'returnAll') : '') + '</div>';
+  ['1', '2'].forEach(n => h += sec(n + '학년', g(n)) + (g(n).length ? '<div class="card names">' + g(n).map(m => btn(esc(m.name) + (m.role || m.sub ? ' <span class="meta">' + esc(m.role || '부동장') + '</span>' : ''), NEW() ? 'person' : 'editMember', m.id)).join('') + '</div>' : '<p class="meta">아직 없어요.</p>') + '</section>');
   h += sec('3학년 선배', D.seniors) + '<div class="grid">' + (D.seniors.map(x => {
     const m = D.messages.filter(y => y.seniorId === x.id), l = m[m.length - 1];
     return '<article class="card"><h2>' + esc(x.name) + '</h2><p class="meta">' + esc(x.field || '희망 분야를 적어 주세요') + '</p><p class="meta">추천 ' + D.recs.filter(r => r.seniorId === x.id).length + '개' + (l && l.from === '선배' ? ' · <span class="new">답장 옴</span>' : '') + '</p><div class="row">' + btn('맞는 활동 보기', 'person', x.id) + btn('수정', 'editSenior', x.id) + '</div></article>';
@@ -215,16 +312,20 @@ function person(s) {
 }
 function draw() {
   dirty = false;
-  const admin = D.role === 'admin', n = admin ? 0 : D.messages.filter(m => m.from === '동장' && !seenBy(m.id)).length, nt = D.role === 'member' ? mine().filter(a => !sent(evOf(a.id))).length : 0, nr = admin ? 0 : D.recs.filter(r => !seenBy(r.id)).length;
-  if (!admin && tab === 'home') tab = D.role === 'member' ? 'tasks' : D.recs.length ? 'recs' : 'acts';
-  $('#sub').textContent = admin ? '동아리 활동 노트' : D.me.name + (D.role === 'member' ? '' : ' 선배') + (D.me.field ? ' · ' + D.me.field : '');
+  const top = D.role === 'admin', admin = boss(), n = admin ? 0 : D.messages.filter(m => m.from === '동장' && !seenBy(m.id)).length, nt = student() ? mine().filter(a => !sent(myEv(a))).length : 0, nr = admin ? 0 : D.recs.filter(r => !seenBy(r.id)).length;
+  if (!top && tab === 'home') tab = student() ? 'tasks' : D.recs.length ? 'recs' : 'acts';
+  $('#sub').textContent = top ? '동아리 활동 노트' : D.me.name + (student() ? '' : ' 선배') + (D.me.field && !student() ? ' · ' + D.me.field : '');
   $('nav').hidden = false;
-  $('#tabs').innerHTML = (admin ? [['home', '홈'], ['acts', '활동'], ['people', '동원']] : D.role === 'member' ? [['tasks', '과제함' + (nt ? ' ' + nt : '')], ['acts', '활동'], ['works', '내 기록']] : [['recs', '추천' + (nr ? ' ' + nr : '')], ['acts', '활동'], ['msgs', '메시지' + (n ? ' ' + n : '')], ['works', '내 기록']])
-    .map(t => '<button type="button" data-fn="tab" data-a="' + t[0] + '" aria-current="' + ((tab === 'evals' ? 'acts' : tab) === t[0]) + '"><span>' + t[1] + '</span></button>').join('');
-  const forms = { act: actForm, work: workForm, senior: seniorForm, member: memberForm, people: peopleForm, rec: recForm, send: () => sendForm(), eval: evalForm, links: linksForm, return: returnForm, email: emailForm, profile: profileForm, profiles: profilesPanel, restore: () => '<form class="panel" data-op="restore"><h2>백업 가져오기</h2>' + area('복사한 백업', 'data', '', '여기에 붙여넣기') + end };
+  const task = ['tasks', '과제함' + (nt ? ' ' + nt : '')], rec = ['recs', '추천' + (nr ? ' ' + nr : '')], msg = ['msgs', '메시지' + (n ? ' ' + n : '')], acts = ['acts', '활동'], cal = ['cal', '달력'], my = ['my', '마이'];
+  const tabs = V3() ? { admin: [['home', '홈'], cal, acts, ['people', '동원'], my], sub: [task, cal, acts, my], member: [task, cal, acts, my], senior: [rec, cal, acts, msg, my] } : { admin: [['home', '홈'], acts, ['people', '동원']], member: [task, acts, ['works', '내 기록']], senior: [rec, acts, msg, ['works', '내 기록']] };
+  $('#tabs').innerHTML = tabs[D.role]
+    .map(t => '<button type="button" data-fn="tab" data-a="' + t[0] + '" aria-current="' + ((tab === 'evals' ? 'acts' : tab === 'works' && V3() ? 'my' : tab) === t[0]) + '"><span>' + t[1] + '</span></button>').join('');
+  const forms = { act: actForm, work: workForm, senior: seniorForm, member: memberForm, people: peopleForm, rec: recForm, send: () => sendForm(), eval: evalForm, event: eventForm, many: manyForm, file: fileForm, gens: gensForm, links: linksForm, return: returnForm, email: emailForm, profile: profileForm, profiles: profilesPanel, restore: () => '<form class="panel" data-op="restore"><h2>백업 가져오기</h2>' + area('복사한 백업', 'data', '', '여기에 붙여넣기') + end };
   let h = form ? forms[form.type](form.v) : '';
   const grid = (list, none) => '<div class="grid">' + (list.map(a => actCard(a, admin)).join('') || none) + '</div>';
   if (tab === 'home') h += home();
+  else if (tab === 'cal') h += calendar();
+  else if (tab === 'my') h += myPage() + (D.role === 'senior' && !form ? '<div class="row" style="margin-top:20px">' + btn('내 참여 기록 전체 보기', 'tab', 'works') + '</div>' : '');
   else if (tab === 'tasks') h += form ? '' : tasks();
   else if (tab === 'evals' && act(open)) h += evalsOf(act(open));
   else if (tab === 'acts') h += (admin && !form ? '<div class="row" style="margin:0 0 16px">' + btn('활동 올리기', 'editAct', '', 'go') + '</div>' : '') + grid(D.activities, '<p>아직 올라온 활동이 없어요.</p>');
@@ -248,14 +349,37 @@ function copy(t) {
   };
   if (navigator.clipboard) navigator.clipboard.writeText(t).then(ok, old); else old();
 }
+/* 화면을 새로 그리지 않는 요청 */
+const raw = (op, a) => new Promise((ok, no) => google.script.run.withSuccessHandler(ok).withFailureHandler(no).api(KEY, op, a));
+/* 아이폰 홈 화면 앱은 내려받기 대신 공유 창으로 저장해요. */
+function saveFile(f) {
+  const link = () => { const u = URL.createObjectURL(f), x = document.createElement('a'); x.href = u; x.download = f.name; x.target = '_self'; x.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); };
+  if (/iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1 && navigator.canShare && navigator.canShare({ files: [f] })) navigator.share({ files: [f] }).catch(e => { if (e.name !== 'AbortError') link(); }); else link();
+}
 /* 답 내용은 볼 때만 따로 받아요. */
 const need = a => { if (busy) setTimeout(() => need(a), 300); else call('detail', a, null, true); };
+const FILE_MAX = 20e6;
 const F = {
+  month(a) { month = a === '0' ? '' : plus(plus(month + '-15', a * 30).slice(0, 7) + '-01', 0).slice(0, 7); day = a === '0' ? today() : ''; draw(); }, day(a) { day = day === a ? '' : a; if (day) month = day.slice(0, 7); draw(); }, openDay(a) { tab = 'cal'; form = null; day = a; month = a.slice(0, 7); draw(); scrollTo(0, 0); },
+  newEvent(a) { show('event', { start: a }); }, editEvent(a) { show('event', D.events.find(e => e.id === a)); }, manyEvents() { show('many'); }, delEvent(a) { call('removeEvent', { id: a }, () => form = null); },
+  addFile(a) { tab = 'acts'; if (D.role === 'admin' && !D.me) { tab = 'my'; form = null; draw(); return toast('먼저 동원 목록에서 나를 골라 주세요.'); } show('file', act(a)); }, delFile(a) { call('removeFile', { id: a }); },
+  async getFile(a) {
+    if (GOT[a]) return saveFile(GOT[a]);
+    toast('자료를 받는 중이에요.');
+    try {
+      const bits = []; let r, i = 0;
+      do { r = JSON.parse(await raw('file', { id: a, part: i })); if (r.error) return toast(r.error); bits.push(Uint8Array.from(atob(r.file.data), c => c.charCodeAt(0))); } while (++i < r.file.parts);
+      GOT[a] = new File(bits, r.file.name, { type: r.file.mime });
+      if (!form) draw(); toast('다 받았어요. "저장하기"를 눌러 주세요.');
+    } catch (e) { toast('자료를 받지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요.'); }
+  },
+  setGens() { open = ''; show('gens'); }, setSub(a) { call('setSub', { id: a }); }, setLeader(a) { call('setLeader', { id: a }); }, remind(a) { call('remind', { activityId: a }); },
+  fillOne() { main.querySelector('[name=questions]').value = '이 활동에서 내가 한 일과 느낀 점을 써 주세요.'; dirty = true; },
   writeEval(a) { tab = 'tasks'; show('eval', act(a)); }, evals(a) { tab = 'evals'; open = a; form = null; draw(); scrollTo(0, 0); need({ activityId: a }); }, links() { open = ''; show('links'); }, returnAll() { open = ''; show('return'); }, email() { show('email'); }, profile() { show('profile'); }, profiles() { open = ''; show('profiles'); },
   fillQ() { main.querySelector('[name=questions]').value = lastQ() || '내가 맡은 역할과 직접 한 일은 무엇인가요?\n활동에서 새로 알게 된 점은 무엇인가요?\n어려웠던 점과 해결한 방법은 무엇인가요?\n더 알아보고 싶은 점은 무엇인가요?'; dirty = true; },
   nag(a) { const x = act(a); copy('[BRAINKEY] "' + x.title + '" 자기평가를 아직 안 낸 사람: ' + missing(x).map(m => m.name).join(', ') + '\n' + (x.due ? x.due + '까지 ' : '') + '각자 앱의 과제함에서 써 주세요!'); },
   invite(a) { const m = D.members.find(x => x.id === a), p = m || senior(a); if (!p.link) return toast('시트 메뉴에서 앱 주소를 먼저 등록해 주세요.'); copy(p.name + (m ? '님' : ' 선배') + ', BRAINKEY 앱 전용 링크예요.\n' + p.link + '\n\n' + (m ? '활동마다 자기평가를 쓰고, 쓴 글을 모아 볼 수 있어요.' : '활동과 추천을 볼 수 있어요.') + ' 본인만 쓰는 링크라 다른 사람에게 공유하지 말아 주세요.'); },
-  copyEvals(a) { copy(evalText(DET.filter(d => d.personId === a))); }, copyMine() { copy(evalText(D.evals)); },
+  copyEvals(a) { copy(evalText(DET.filter(d => d.personId === a))); }, copyMine() { copy(evalText(D.mine || D.evals)); },
   tab(a) { tab = a; form = null; open = ''; draw(); scrollTo(0, 0); }, person(a) { tab = 'people'; open = a; form = null; draw(); scrollTo(0, 0); if (NEW() && D.members.some(m => m.id === a)) need({ personId: a }); }, cancel() { form = null; draw(); },
   more(a) { wide[a] = !wide[a]; draw(); }, goAct(a) { tab = 'acts'; form = null; wide[a] = true; draw(); const b = [...main.querySelectorAll('[data-fn=editAct]')].find(x => x.dataset.a === a); if (b) b.closest('article').scrollIntoView({ block: 'center' }); },
   editAct(a) { tab = 'acts'; show('act', act(a)); }, editSenior(a) { tab = 'people'; show('senior', D.seniors.find(s => s.id === a)); }, editMember(a) { show('member', D.members.find(m => m.id === a)); }, addPeople() { tab = 'people'; open = ''; show('people'); },
@@ -269,7 +393,7 @@ const F = {
   copyAct(a) { const x = act(a); copy('[BRAINKEY] ' + x.date + ' 활동\n' + x.title + (SOLO ? '\n\n' + x.body + (x.link ? '\n\n자료: ' + x.link : '') : '\n각자 받은 전용 링크에서 확인해 주세요!') + (x.tags ? '\n\n관련 분야: ' + x.tags : '')); },
   copyRec(a) { const r = D.recs.find(x => x.id === a), x = act(r.activityId), s = senior(r.seniorId); copy(s.name + ' 선배, 안녕하세요! 이번 BRAINKEY 활동 중에 선배 분야' + (s.field ? '(' + s.field + ')' : '') + '와 잘 맞는 활동이 있어서 추천드려요.\n\n[' + x.title + '] ' + x.date + '\n' + x.body + '\n\n추천하는 이유: ' + r.reason + (x.link ? '\n\n자료: ' + x.link : '')); if (!seenBy(a)) call('markSent', { id: a }); },
   backup() { if (NEW()) call('detail', { all: true }, () => F.copyBackup()); else F.copyBackup(); },
-  copyBackup() { const c = l => l.map(x => { const o = Object.assign({}, x); delete o.link; return o; }); const o = {}; [['선배', D.seniors], ['활동', D.activities], ['부원', D.members], ['추천', D.recs], ['평가', DET], ['메시지', D.messages], ['확인', D.seen], ['참여', D.works]].forEach(p => o[p[0]] = p[0] === '선배' || p[0] === '부원' ? c(p[1]) : p[1]); copy(JSON.stringify({ app: 'BRAINKEY', sheets: o })); },
+  copyBackup() { const c = l => l.map(x => { const o = Object.assign({}, x); delete o.link; return o; }); const o = {}; [['선배', D.seniors], ['활동', D.activities], ['부원', D.members], ['추천', D.recs], ['평가', DET], ['일정', D.events || []], ['자료', D.rawFiles || []], ['메시지', D.messages], ['확인', D.seen], ['참여', D.works]].forEach(p => o[p[0]] = p[0] === '선배' || p[0] === '부원' ? c(p[1]) : p[1]); copy(JSON.stringify({ app: 'BRAINKEY', sheets: o })); },
   copyWorks() { copy(D.works.slice().sort((a, b) => a.date.localeCompare(b.date)).map(w => w.date + (act(w.activityId) ? ' [' + act(w.activityId).title + ']' : '') + '\n' + w.text).join('\n\n')); }
 };
 document.addEventListener('click', e => {
@@ -279,15 +403,31 @@ document.addEventListener('click', e => {
 });
 main.addEventListener('input', e => {
   dirty = true;
+  if (e.target.name === 'kind' && $('#prepbox')) $('#prepbox').hidden = e.target.value !== 'exam';
   if (e.target.name === 'pick') { const t = main.querySelector('[data-reason="' + e.target.value + '"]'); t.hidden = !e.target.checked; if (e.target.checked) t.focus(); }
 });
-main.addEventListener('submit', e => {
+main.addEventListener('submit', async e => {
   e.preventDefault();
+  if (busy) return;
   const f = new FormData(e.target), a = Object.fromEntries(f);
-  a.target = f.getAll('target'); a.draft = !!(e.submitter && e.submitter.name === 'draft');
+  a.target = f.getAll('target'); a.gens = f.getAll('gens'); a.draft = !!(e.submitter && e.submitter.name === 'draft');
   a.answers = [...e.target.querySelectorAll('[data-q]')].map(x => ({ q: x.dataset.q, a: x.value }));
   a.to = f.getAll('to'); a.notify = f.has('notify');
   a.picks = f.getAll('pick').map(id => ({ id, reason: main.querySelector('[data-reason="' + id + '"]').value }));
+  if (e.target.dataset.op === 'addEvents') {
+    const lines = a.lines.split('\n').filter(x => x.trim()), list = lines.map(parseLine), bad = lines.filter((x, i) => !list[i]);
+    if (bad.length || !lines.length) { $('#lineErr').textContent = bad.length ? '이 줄을 읽지 못했어요: ' + bad.slice(0, 3).join(' / ') : '일정을 적어 주세요.'; return; }
+    a.list = list; delete a.lines;
+  }
+  if (e.target.dataset.op === 'addFile') {
+    const x = a.file; delete a.file;
+    if (x && x.size) {
+      if (x.size > FILE_MAX) return toast('파일은 20MB까지 올릴 수 있어요. 더 크면 링크로 올려 주세요.');
+      toast('올리는 중이에요. 화면을 닫지 말아 주세요.');
+      a.name = x.name.normalize('NFC');
+      try { a.data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(x); }); } catch (err) { return toast('파일을 읽지 못했어요. 다시 골라 주세요.'); }
+    }
+  }
   const op = e.target.dataset.op, before = D.activities.map(x => x.id);
   call(op, a, () => {
     form = null;
@@ -299,7 +439,7 @@ const refresh = () => { if (D && !document.hidden && !dirty && !form) call('load
 /* 새 버전으로 바뀔 때 쓰던 내용을 되살림 */
 window.BRAINKEY_STATE = {
   refresh,
-  get() { const f = main.querySelector('form'); return { tab, open, form: form && { type: form.type, v: form.v }, vals: f && dirty ? [...f.elements].filter(x => x.name).map(x => [x.name, x.value, !!x.checked]) : null }; },
+  get() { const f = main.querySelector('form'); return { tab, open, form: form && { type: form.type, v: form.v }, vals: f && dirty ? [...f.elements].filter(x => x.name && x.type !== 'file').map(x => [x.name, x.value, !!x.checked]) : null }; },
   set(s) { saved = s; }
 };
 if (!SOLO) { setInterval(refresh, 30000); document.addEventListener('visibilitychange', refresh); }
