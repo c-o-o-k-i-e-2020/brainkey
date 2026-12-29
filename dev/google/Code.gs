@@ -37,6 +37,7 @@ function setup() {
   const p = PropertiesService.getScriptProperties();
   if (!p.getProperty('ADMIN')) p.setProperty('ADMIN', newKey_());
   if (!p.getProperty('VAPID')) p.setProperty('VAPID', newVapid_());
+  copyAsks_();
   ui.alert('설정 완료! 이제 앱을 배포한 뒤 "2. 앱 주소 등록"을 눌러 주세요.\n오늘 보낼 수 있는 메일: ' + MailApp.getRemainingDailyQuota() + '통');
 }
 
@@ -238,9 +239,9 @@ const ADMIN_ = {
   answerAsk(a) {
     const q = find_('문의', a.id), reply = text_(a.reply, 1000);
     update_('문의', q.id, { reply: reply, done: now_() });
-    return () => '처리했어요. ' + (reply ? push_([{ id: q.personId }], '문의에 답이 왔어요', '앱의 마이 화면에서 확인해 주세요.') : '');
+    return () => { copyAsks_(); return '처리했어요. ' + (reply ? push_([{ id: q.personId }], '문의에 답이 왔어요', '앱의 마이 화면에서 확인해 주세요.') : ''); };
   },
-  reopenAsk(a) { find_('문의', a.id); update_('문의', a.id, { done: '' }); return '다시 열었어요.'; },
+  reopenAsk(a) { find_('문의', a.id); update_('문의', a.id, { done: '' }); return () => { copyAsks_(); return '다시 열었어요.'; }; },
   removeEvent(a) { find_('일정', a.id); removeWhere_('일정', e => e.id === a.id); return '삭제했어요.'; },
   /** 자기평가를 아직 안 낸 사람에게 알려요. */
   remind(a) {
@@ -423,12 +424,12 @@ const SENIOR_ = {
     const kind = a.kind === '개선' ? '개선' : '문제';
     add_('문의', { personId: me.id, by: me.name, kind: kind, text: need_(a.text, '문의 내용', 1000), device: text_(a.device, 60), created: now_() });
     const what = '새 문의: ' + me.name + (kind === '개선' ? ' (개선 의견)' : ' (문제)'), text = text_(a.text, 1000);
-    return () => { push_([{ id: 'admin' }], what, text); mailLeader_(what, text + '\n\n쓰는 기기: ' + (text_(a.device, 60) || '모름')); return '동장에게 보냈어요.'; };
+    return () => { push_([{ id: 'admin' }], what, text); mailLeader_(what, text + '\n\n쓰는 기기: ' + (text_(a.device, 60) || '모름')); copyAsks_(); return '동장에게 보냈어요.'; };
   },
   removeAsk(a, me, stored, who) {
     if (find_('문의', a.id).personId !== me.id && !who.admin) throw new Error('내가 보낸 문의만 지울 수 있어요.');
     removeWhere_('문의', q => q.id === a.id);
-    return '지웠어요.';
+    return () => { copyAsks_(); return '지웠어요.'; };
   },
   saveEmail(a, me) { update_(me.table, me.id, { email: email_(a.email) }); return '저장했어요.'; },
   seen(a, me) {
@@ -721,6 +722,22 @@ function mailLeader_(subject, body) {
     const to = (me && me.email) || SpreadsheetApp.getActiveSpreadsheet().getOwner().getEmail();
     if (to) MailApp.sendEmail({ to: to, name: CLUB, subject: '[' + CLUB + '] ' + subject, body: body + '\n\n앱의 마이 화면 맨 아래에서 답할 수 있어요.' });
   } catch (err) { /* 메일이 안 가도 문의는 저장돼 있어요 */ }
+}
+/** 문의만 따로 담은 시트 파일. 다른 도구가 문의를 읽을 때 원래 시트를 열지 않게 하려고 이름 없이 옮겨 둬요. */
+function copyAsks_() {
+  try {
+    const lock = lock_();
+    try {
+      const p = PropertiesService.getScriptProperties();
+      let book = null;
+      try { book = SpreadsheetApp.openById(p.getProperty('ASKBOOK')); } catch (err) { /* 아직 없거나 지워진 파일 */ }
+      if (!book) { book = SpreadsheetApp.create(CLUB + ' 문의함'); p.setProperty('ASKBOOK', book.getId()); }
+      const rows = [['문의 번호', '받은 시각', '종류', '내용', '기기', '상태']].concat(rows_('문의').map(q => [q.id, q.created, q.kind, q.text, q.device, q.done ? '처리됨' : '확인 전']));
+      const sh = book.getSheets()[0];
+      sh.clearContents();
+      sh.getRange(1, 1, rows.length, 6).setNumberFormat('@').setValues(rows);
+    } finally { lock.releaseLock(); }
+  } catch (err) { /* 사본을 못 만들어도 문의는 원래 시트에 있어요 */ }
 }
 function grade_(v) { if (['1', '2', '3'].indexOf(String(v)) < 0) throw new Error('학년을 골라 주세요.'); return String(v); }
 function newKey_() { return Utilities.getUuid().replace(/-/g, '').toLowerCase(); }
